@@ -2,9 +2,15 @@ program Kernel;
 
 {$APPTYPE CONSOLE}
 
+uses
+  PhysMem in 'PhysMem.pas';
+
 type
   PCardinal = ^Cardinal;
   PAnsiChar = ^AnsiChar;
+  {$POINTERMATH ON}
+  PByte = ^Byte;
+  {$POINTERMATH OFF}
 
   // ブートローダーから RCX レジスタ経由で受け取るブート情報構造体
   PBootInfo = ^TBootInfo;
@@ -281,13 +287,11 @@ begin
   end;
 end;
 
-procedure ConsoleWrite(const param: string);
+procedure ConsoleWrite(const param: AnsiString);
 var
   S: PAnsiChar;
-  ansi: AnsiString;
 begin
-  ansi:=param;
-  S:=PAnsiChar(ansi);
+  S:=PAnsiChar(param);
   if S = nil then
     Exit;
   while S^ <> #0 do
@@ -297,7 +301,7 @@ begin
   end;
 end;
 
-procedure ConsoleWriteln(const S: string);
+procedure ConsoleWriteln(const S: AnsiString);
 begin
   ConsoleWrite(S);
   ConsoleNewLine;
@@ -340,10 +344,83 @@ begin
   ConsoleWrite(Buf[Idx]);
 end;
 
+procedure PrintMemorySummary(BootInfo: PBootInfo);
+var
+  Stats: TMemoryStats;
+  CurPtr, EndPtr: PByte;
+  Desc: PEFI_MEMORY_DESCRIPTOR;
+  ShownCount: Integer;
+  P1, P2: Pointer;
+begin
+  PhysMemInit(BootInfo^.MemoryMap, BootInfo^.MemoryMapSize, BootInfo^.DescriptorSize);
+  Stats := GetMemoryStats;
+
+  ConsoleWrite('Total RAM        : ');
+  ConsoleWriteDec((Stats.TotalRamPages * PAGE_SIZE) div (1024 * 1024));
+  ConsoleWriteln(' MB');
+
+  ConsoleWrite('Usable Free RAM  : ');
+  ConsoleWriteDec((Stats.FreePages * PAGE_SIZE) div (1024 * 1024));
+  ConsoleWrite(' MB (');
+  ConsoleWriteDec(Stats.FreePages);
+  ConsoleWriteln(' pages)');
+
+  ConsoleWrite('Bitmap Location  : ');
+  ConsoleWriteHex(Stats.BitmapPhysAddr);
+  ConsoleWrite(' (');
+  ConsoleWriteDec(Stats.BitmapSizeBytes);
+  ConsoleWriteln(' bytes)');
+  ConsoleWriteln('');
+
+  // 空きRAM領域（EfiConventionalMemory）の一覧を表示
+  ConsoleWriteln('--- Conventional Memory Regions ---');
+  CurPtr := PByte(BootInfo^.MemoryMap);
+  EndPtr := CurPtr + BootInfo^.MemoryMapSize;
+  ShownCount := 0;
+
+  while (CurPtr < EndPtr) and (ShownCount < 12) do
+  begin
+    Desc := PEFI_MEMORY_DESCRIPTOR(CurPtr);
+    if Desc^.MemType = EfiConventionalMemory then
+    begin
+      ConsoleWrite('  Base: ');
+      ConsoleWriteHex(Desc^.PhysicalStart);
+      ConsoleWrite(' | Pages: ');
+      ConsoleWriteDec(Desc^.NumberOfPages);
+      ConsoleWrite(' (');
+      ConsoleWriteDec((Desc^.NumberOfPages * PAGE_SIZE) div 1024);
+      ConsoleWriteln(' KB)');
+      Inc(ShownCount);
+    end;
+    Inc(CurPtr, BootInfo^.DescriptorSize);
+  end;
+
+  // 4KB物理ページアロケータの動作テスト
+  ConsoleWriteln('');
+  ConsoleWriteln('--- Page Allocator Test ---');
+  P1 := AllocPage;
+  P2 := AllocPage;
+  ConsoleWrite('AllocPage #1     : ');
+  ConsoleWriteHex(UInt64(P1));
+  ConsoleWriteln('');
+
+  ConsoleWrite('AllocPage #2     : ');
+  ConsoleWriteHex(UInt64(P2));
+  ConsoleWriteln('');
+
+  FreePage(P1);
+  ConsoleWrite('Free #1 -> Free Pages: ');
+  ConsoleWriteDec(GetMemoryStats.FreePages);
+  ConsoleWriteln('');
+
+  P1 := AllocPage;
+  ConsoleWrite('Re-Alloc Page    : ');
+  ConsoleWriteHex(UInt64(P1));
+  ConsoleWriteln('');
+end;
+
 // カーネルエントリポイント
 procedure KernelMain(BootInfo: PBootInfo); stdcall;
-var
-  I: Cardinal;
   procedure cli;
   asm
     cli;
@@ -364,46 +441,16 @@ begin
   cli;
 
   if (BootInfo = nil) or (BootInfo^.FrameBufferBase = 0) then
-    err_halt;
+  err_halt;
 
-  // 背景: ダークスレート (18, 24, 34) / 文字: ライトシアンホワイト (230, 245, 250)
-  ConsoleInit(BootInfo, 230, 245, 250, 18, 24, 34);
+  ConsoleInit(BootInfo, 255, 255, 255, 15, 50, 85);
 
   ConsoleWriteln('====================================================');
-  ConsoleWriteln(' Pure Delphi 64-bit OS Kernel (Post-ExitBootServices)');
+  ConsoleWriteln(' Pure Delphi 64-bit OS Kernel - Physical Memory Mgr');
   ConsoleWriteln('====================================================');
   ConsoleWriteln('');
 
-  ConsoleWrite('FrameBuffer Base : ');
-  ConsoleWriteHex(BootInfo^.FrameBufferBase);
-  ConsoleWriteln('');
-
-  ConsoleWrite('Resolution       : ');
-  ConsoleWriteDec(BootInfo^.HorizontalResolution);
-  ConsoleWrite(' x ');
-  ConsoleWriteDec(BootInfo^.VerticalResolution);
-  ConsoleWrite(' (Stride: ');
-  ConsoleWriteDec(BootInfo^.PixelsPerScanLine);
-  ConsoleWriteln(')');
-
-  ConsoleWrite('Console Grid     : ');
-  ConsoleWriteDec(Con.Cols);
-  ConsoleWrite(' cols x ');
-  ConsoleWriteDec(Con.Rows);
-  ConsoleWriteln(' rows');
-
-  ConsoleWrite('MemoryMap Size   : ');
-  ConsoleWriteDec(BootInfo^.MemoryMapSize);
-  ConsoleWriteln(' bytes');
-  ConsoleWriteln('');
-
-  // スクロール動作テスト（画面最下行を超えて出力）
-  for I := 1 to 120 do
-  begin
-    ConsoleWrite('Kernel log line #');
-    ConsoleWriteDec(I);
-    ConsoleWriteln(' - Scrolling console OK.');
-  end;
+  PrintMemorySummary(BootInfo);
 
   loop;
 end;

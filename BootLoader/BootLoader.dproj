@@ -121,7 +121,8 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2_Win64)'!=''">
         <PostBuildEvent><![CDATA["$(PROJECTDIR)\..\Pe2Efi\Win64\Debug\Pe2Efi.exe" "$(PROJECTDIR)\BootLoader.exe" "$(PROJECTDIR)\..\esp\EFI\BOOT\BOOTX64.EFI"
-start "" "C:\Users\yamat\scoop\apps\qemu\current\qemu-system-x86_64.exe" -bios E:\fuke\GitHub\haribote\OVMF_CODE.fd -drive format=raw,file=fat:rw:esp -net none
+cd E:\fuke\GitHub\haribote
+start "" "C:\Users\yamat\scoop\apps\qemu\current\qemu-system-x86_64.exe" -machine q35 -bios OVMF_CODE.fd -drive if=pflash,format=raw,file=OVMF_VARS.fd -drive format=raw,file=fat:rw:esp -net none
 $(PostBuildEvent)]]></PostBuildEvent>
         <VerInfo_Locale>1033</VerInfo_Locale>
         <VerInfo_Keys>CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=</VerInfo_Keys>
@@ -1047,7 +1048,7 @@ $(PostBuildEvent)]]></PostBuildEvent>
         <PreBuildEventIgnoreExitCode>False</PreBuildEventIgnoreExitCode>
         <PreLinkEvent/>
         <PreLinkEventIgnoreExitCode>False</PreLinkEventIgnoreExitCode>
-        <PostBuildEvent>&quot;$(PROJECTDIR)\..\Pe2Efi\Win64\Debug\Pe2Efi.exe&quot; &quot;$(PROJECTDIR)\BootLoader.exe&quot; &quot;$(PROJECTDIR)\..\esp\EFI\BOOT\BOOTX64.EFI&quot;&amp;&amp;start &quot;&quot; &quot;C:\Users\yamat\scoop\apps\qemu\current\qemu-system-x86_64.exe&quot; -bios E:\fuke\GitHub\haribote\OVMF_CODE.fd -drive format=raw,file=fat:rw:esp -net none</PostBuildEvent>
+        <PostBuildEvent>&quot;$(PROJECTDIR)\..\Pe2Efi\Win64\Debug\Pe2Efi.exe&quot; &quot;$(PROJECTDIR)\BootLoader.exe&quot; &quot;$(PROJECTDIR)\..\esp\EFI\BOOT\BOOTX64.EFI&quot;&amp;&amp;cd E:\fuke\GitHub\haribote&amp;&amp;start &quot;&quot; &quot;C:\Users\yamat\scoop\apps\qemu\current\qemu-system-x86_64.exe&quot; -machine q35 -bios OVMF_CODE.fd -drive if=pflash,format=raw,file=OVMF_VARS.fd -drive format=raw,file=fat:rw:esp -net none</PostBuildEvent>
         <PostBuildEventIgnoreExitCode>False</PostBuildEventIgnoreExitCode>
     </PropertyGroup>
 </Project>
