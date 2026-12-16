@@ -1135,7 +1135,7 @@ $(PostBuildEvent)]]></PostBuildEvent>
         <PreBuildEventIgnoreExitCode>False</PreBuildEventIgnoreExitCode>
         <PreLinkEvent/>
         <PreLinkEventIgnoreExitCode>False</PreLinkEventIgnoreExitCode>
-        <PostBuildEvent>&quot;$(PROJECTDIR)\..\Pe2Bin\Win64\Debug\Pe2Bin.exe&quot; &quot;$(OUTPUTPATH)&quot; &quot;$(PROJECTDIR)\..\esp\KERNEL.BIN&quot;</PostBuildEvent>
+        <PostBuildEvent>&quot;$(PROJECTDIR)\..\Pe2Bin\Win64\Debug\Pe2Bin.exe&quot; &quot;$(OUTPUTPATH)&quot; &quot;$(PROJECTDIR)\..\esp\KERNEL.BIN&quot;</PostBuildEvent>
         <PostBuildEventIgnoreExitCode>False</PostBuildEventIgnoreExitCode>
     </PropertyGroup>
 </Project>

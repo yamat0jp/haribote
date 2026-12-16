@@ -8,11 +8,8 @@ uses
 type
   PCardinal = ^Cardinal;
   PAnsiChar = ^AnsiChar;
-  {$POINTERMATH ON}
-  PByte = ^Byte;
-  {$POINTERMATH OFF}
 
-  // ブートローダーから RCX レジスタ経由で受け取るブート情報構造体
+
   PBootInfo = ^TBootInfo;
   TBootInfo = record
     FrameBufferBase: UInt64;
@@ -191,51 +188,10 @@ begin
   ConsoleClear;
 end;
 
-// 1行分（FONT_H スキャンライン）上へスクロールし、最下行を背景色で消去
-procedure ConsoleScroll;
-var
-  TotalTextHeight, Y, X: Cardinal;
-  DstRow, SrcRow: PCardinal;
-begin
-  TotalTextHeight := Con.Rows * FONT_H;
-  if TotalTextHeight <= FONT_H then
-    Exit;
-
-  // 2行目以降を1行分上へコピー
-  for Y := 0 to TotalTextHeight - FONT_H - 1 do
-  begin
-    DstRow := Con.FB;
-    Inc(DstRow, (MARGIN_Y + Y) * Con.Stride + MARGIN_X);
-    SrcRow := Con.FB;
-    Inc(SrcRow, (MARGIN_Y + Y + FONT_H) * Con.Stride + MARGIN_X);
-
-    for X := 0 to Con.Cols * FONT_W - 1 do
-    begin
-      DstRow^ := SrcRow^;
-      Inc(DstRow);
-      Inc(SrcRow);
-    end;
-  end;
-
-  // 最下行を背景色で塗りつぶし
-  for Y := TotalTextHeight - FONT_H to TotalTextHeight - 1 do
-  begin
-    DstRow := Con.FB;
-    Inc(DstRow, (MARGIN_Y + Y) * Con.Stride + MARGIN_X);
-    for X := 0 to Con.Cols * FONT_W - 1 do
-    begin
-      DstRow^ := Con.BgColor;
-      Inc(DstRow);
-    end;
-  end;
-end;
-
 procedure DrawGlyph(Col, Row: Cardinal; Ch: AnsiChar);
 var
-  GlyphIdx: Byte;
-  Bits: Byte;
-  GY, GX: Cardinal;
-  BaseX, BaseY: Cardinal;
+  GlyphIdx, Bits: Byte;
+  GY, GX, BaseX, BaseY: Cardinal;
   PixelPtr: PCardinal;
 begin
   GlyphIdx := Ord(Ch);
@@ -266,19 +222,14 @@ begin
   Con.CursorX := 0;
   Inc(Con.CursorY);
   if Con.CursorY >= Con.Rows then
-  begin
-    ConsoleScroll;
-    Con.CursorY := Con.Rows - 1;
-  end;
+    Con.CursorY := 0;
 end;
 
 procedure ConsolePutChar(Ch: AnsiChar);
 begin
   case Ch of
-    #13:
-      Con.CursorX := 0;
-    #10:
-      ConsoleNewLine;
+    #13: Con.CursorX := 0;
+    #10: ConsoleNewLine;
   else
     DrawGlyph(Con.CursorX, Con.CursorY, Ch);
     Inc(Con.CursorX);
@@ -322,10 +273,12 @@ begin
   end;
 end;
 
+// ローカル配列を使わず上位桁から直接出力する 10進数表示
 procedure ConsoleWriteDec(Value: UInt64);
 var
-  Buf: array[0..20] of AnsiChar;
-  Idx: Integer;
+  Divisor: UInt64;
+  Digit: Byte;
+  Started: Boolean;
 begin
   if Value = 0 then
   begin
@@ -333,52 +286,54 @@ begin
     Exit;
   end;
 
-  Idx := 20;
-  Buf[Idx] := #0;
-  while Value > 0 do
+  Divisor := 10000000000000000000; // 10^19 (UInt64の最大桁)
+  Started := False;
+
+  while Divisor > 0 do
   begin
-    Dec(Idx);
-    Buf[Idx] := AnsiChar(Ord('0') + (Value mod 10));
-    Value := Value div 10;
+    Digit := Byte(Value div Divisor);
+    if (Digit > 0) or Started then
+    begin
+      ConsolePutChar(AnsiChar(Ord('0') + Digit));
+      Started := True;
+    end;
+    Value := Value mod Divisor;
+    Divisor := Divisor div 10;
   end;
-  ConsoleWrite(Buf[Idx]);
 end;
 
 procedure PrintMemorySummary(BootInfo: PBootInfo);
 var
-  Stats: TMemoryStats;
   CurPtr, EndPtr: PByte;
   Desc: PEFI_MEMORY_DESCRIPTOR;
   ShownCount: Integer;
   P1, P2: Pointer;
 begin
   PhysMemInit(BootInfo^.MemoryMap, BootInfo^.MemoryMapSize, BootInfo^.DescriptorSize);
-  Stats := GetMemoryStats;
 
-  ConsoleWrite('Total RAM        : ');
-  ConsoleWriteDec((Stats.TotalRamPages * PAGE_SIZE) div (1024 * 1024));
+  ConsoleWrite('[1] Total RAM        : ');
+  ConsoleWriteDec(MemStats.TotalRamPages div 256); // 1MB = 256ページ
   ConsoleWriteln(' MB');
 
-  ConsoleWrite('Usable Free RAM  : ');
-  ConsoleWriteDec((Stats.FreePages * PAGE_SIZE) div (1024 * 1024));
+  ConsoleWrite('[2] Usable Free RAM  : ');
+  ConsoleWriteDec(MemStats.FreePages div 256);
   ConsoleWrite(' MB (');
-  ConsoleWriteDec(Stats.FreePages);
+  ConsoleWriteDec(MemStats.FreePages);
   ConsoleWriteln(' pages)');
 
-  ConsoleWrite('Bitmap Location  : ');
-  ConsoleWriteHex(Stats.BitmapPhysAddr);
+  ConsoleWrite('[3] Bitmap Location  : ');
+  ConsoleWriteHex(MemStats.BitmapPhysAddr);
   ConsoleWrite(' (');
-  ConsoleWriteDec(Stats.BitmapSizeBytes);
+  ConsoleWriteDec(MemStats.BitmapSizeBytes);
   ConsoleWriteln(' bytes)');
   ConsoleWriteln('');
 
-  // 空きRAM領域（EfiConventionalMemory）の一覧を表示
-  ConsoleWriteln('--- Conventional Memory Regions ---');
+  ConsoleWriteln('[4] Conventional Memory Regions:');
   CurPtr := PByte(BootInfo^.MemoryMap);
   EndPtr := CurPtr + BootInfo^.MemoryMapSize;
   ShownCount := 0;
 
-  while (CurPtr < EndPtr) and (ShownCount < 12) do
+  while (CurPtr < EndPtr) and (ShownCount < 10) do
   begin
     Desc := PEFI_MEMORY_DESCRIPTOR(CurPtr);
     if Desc^.MemType = EfiConventionalMemory then
@@ -388,60 +343,55 @@ begin
       ConsoleWrite(' | Pages: ');
       ConsoleWriteDec(Desc^.NumberOfPages);
       ConsoleWrite(' (');
-      ConsoleWriteDec((Desc^.NumberOfPages * PAGE_SIZE) div 1024);
+      ConsoleWriteDec(Desc^.NumberOfPages * 4);
       ConsoleWriteln(' KB)');
       Inc(ShownCount);
     end;
     Inc(CurPtr, BootInfo^.DescriptorSize);
   end;
 
-  // 4KB物理ページアロケータの動作テスト
   ConsoleWriteln('');
-  ConsoleWriteln('--- Page Allocator Test ---');
+  ConsoleWriteln('[5] Page Allocator Test:');
   P1 := AllocPage;
   P2 := AllocPage;
-  ConsoleWrite('AllocPage #1     : ');
+  ConsoleWrite('  AllocPage #1 : ');
   ConsoleWriteHex(UInt64(P1));
   ConsoleWriteln('');
 
-  ConsoleWrite('AllocPage #2     : ');
+  ConsoleWrite('  AllocPage #2 : ');
   ConsoleWriteHex(UInt64(P2));
   ConsoleWriteln('');
 
   FreePage(P1);
-  ConsoleWrite('Free #1 -> Free Pages: ');
-  ConsoleWriteDec(GetMemoryStats.FreePages);
-  ConsoleWriteln('');
-
   P1 := AllocPage;
-  ConsoleWrite('Re-Alloc Page    : ');
+  ConsoleWrite('  Re-Alloc #1  : ');
   ConsoleWriteHex(UInt64(P1));
   ConsoleWriteln('');
 end;
 
-// カーネルエントリポイント
 procedure KernelMain(BootInfo: PBootInfo); stdcall;
   procedure cli;
   asm
-    cli;
+    cli
+    and rsp, -16  // x86-64 SSE命令用にスタックを16バイト境界へ揃える
   end;
   procedure err_halt;
-  asm
+    asm
     @err_halt:
       hlt
       jmp @err_halt
-  end;
+    end;
   procedure loop;
   asm
-   @main_loop:
-      hlt
-      jmp @main_loop
+  @main_loop:
+    hlt
+    jmp @main_loop
   end;
 begin
   cli;
 
   if (BootInfo = nil) or (BootInfo^.FrameBufferBase = 0) then
-  err_halt;
+    err_halt;
 
   ConsoleInit(BootInfo, 255, 255, 255, 15, 50, 85);
 
