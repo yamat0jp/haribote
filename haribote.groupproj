@@ -1,0 +1,84 @@
+﻿<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <PropertyGroup>
+        <ProjectGuid>{1BD98C1D-427C-478B-8E10-267386A19FD6}</ProjectGuid>
+    </PropertyGroup>
+    <ItemGroup>
+        <Projects Include="BOOTX64.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Pe2Efi\Pe2Efi.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="BootLoader\BootLoader.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Pe2Bin\Pe2Bin.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Kernel\Kernel.dproj">
+            <Dependencies/>
+        </Projects>
+    </ItemGroup>
+    <ProjectExtensions>
+        <Borland.Personality>Default.Personality.12</Borland.Personality>
+        <Borland.ProjectType/>
+        <BorlandProject>
+            <Default.Personality/>
+        </BorlandProject>
+    </ProjectExtensions>
+    <Target Name="BOOTX64">
+        <MSBuild Projects="BOOTX64.dproj"/>
+    </Target>
+    <Target Name="BOOTX64:Clean">
+        <MSBuild Projects="BOOTX64.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="BOOTX64:Make">
+        <MSBuild Projects="BOOTX64.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Pe2Efi">
+        <MSBuild Projects="Pe2Efi\Pe2Efi.dproj"/>
+    </Target>
+    <Target Name="Pe2Efi:Clean">
+        <MSBuild Projects="Pe2Efi\Pe2Efi.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="Pe2Efi:Make">
+        <MSBuild Projects="Pe2Efi\Pe2Efi.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="BootLoader">
+        <MSBuild Projects="BootLoader\BootLoader.dproj"/>
+    </Target>
+    <Target Name="BootLoader:Clean">
+        <MSBuild Projects="BootLoader\BootLoader.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="BootLoader:Make">
+        <MSBuild Projects="BootLoader\BootLoader.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Pe2Bin">
+        <MSBuild Projects="Pe2Bin\Pe2Bin.dproj"/>
+    </Target>
+    <Target Name="Pe2Bin:Clean">
+        <MSBuild Projects="Pe2Bin\Pe2Bin.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="Pe2Bin:Make">
+        <MSBuild Projects="Pe2Bin\Pe2Bin.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Kernel">
+        <MSBuild Projects="Kernel\Kernel.dproj"/>
+    </Target>
+    <Target Name="Kernel:Clean">
+        <MSBuild Projects="Kernel\Kernel.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="Kernel:Make">
+        <MSBuild Projects="Kernel\Kernel.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Build">
+        <CallTarget Targets="BOOTX64;Pe2Efi;BootLoader;Pe2Bin;Kernel"/>
+    </Target>
+    <Target Name="Clean">
+        <CallTarget Targets="BOOTX64:Clean;Pe2Efi:Clean;BootLoader:Clean;Pe2Bin:Clean;Kernel:Clean"/>
+    </Target>
+    <Target Name="Make">
+        <CallTarget Targets="BOOTX64:Make;Pe2Efi:Make;BootLoader:Make;Pe2Bin:Make;Kernel:Make"/>
+    </Target>
+    <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
+</Project>

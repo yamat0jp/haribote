@@ -1,0 +1,7 @@
+cd /d E:\fuke\GitHub\haribote
+"C:\Users\yamat\scoop\apps\qemu\10.2.0\qemu-system-x86_64.exe" ^
+  -machine q35 ^
+  -drive if=pflash,format=raw,readonly=on,file=OVMF_CODE.fd ^
+  -drive if=pflash,format=raw,file=OVMF_VARS.fd ^
+  -drive format=raw,file=fat:rw:esp ^
+  -net none
