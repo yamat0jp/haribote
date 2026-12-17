@@ -3,7 +3,8 @@ program Kernel;
 {$APPTYPE CONSOLE}
 
 uses
-  PhysMem in 'PhysMem.pas';
+  PhysMem in 'PhysMem.pas',
+  Keyboard in 'Keyboard.pas';
 
 type
   PCardinal = ^Cardinal;
@@ -313,17 +314,31 @@ begin
   end;
 end;
 
+procedure ConsoleBackspace;
+begin
+  if Con.CursorX > 0 then
+  begin
+    Dec(Con.CursorX);
+    DrawGlyph(Con.CursorX, Con.CursorY, ' ');
+  end;
+end;
+
 procedure ConsoleNewLine;
 begin
   Con.CursorX := 0;
   Inc(Con.CursorY);
   if Con.CursorY >= Con.Rows then
-    Con.CursorY := 0;
+  begin
+    ConsoleScroll;
+    Con.CursorY := Con.Rows - 1;
+  end;
 end;
+
 
 procedure ConsolePutChar(Ch: AnsiChar);
 begin
   case Ch of
+    #8:  ConsoleBackspace;
     #13: Con.CursorX := 0;
     #10: ConsoleNewLine;
   else
@@ -465,6 +480,160 @@ begin
   ConsoleWriteln('');
 end;
 
+function StrEqual(A, B: PAnsiChar): Boolean;
+begin
+  while (A^ <> #0) and (B^ <> #0) do
+  begin
+    if A^ <> B^ then
+      Exit(False);
+    Inc(A);
+    Inc(B);
+  end;
+  Result := (A^ = #0) and (B^ = #0);
+end;
+
+function StrStartsWith(S, Prefix: PAnsiChar): Boolean;
+begin
+  while Prefix^ <> #0 do
+  begin
+    if S^ <> Prefix^ then
+      Exit(False);
+    Inc(S);
+    Inc(Prefix);
+  end;
+  Result := True;
+end;
+
+procedure ExecuteCommand(Cmd: PAnsiChar);
+  function PP(data: string): PAnsiChar;
+  var
+    code: AnsiString;
+  begin
+    code:=data;
+    result:=PAnsiChar(code);
+  end;
+  procedure forever;
+  asm
+    cli
+  @hlt_forever:
+    hlt
+    jmp @hlt_forever
+  end;
+begin
+  if Cmd^ = #0 then
+    Exit;
+
+  ConsoleWrite('[DEBUG] Cmd = ');
+  ConsoleWriteln(Cmd^);
+  ConsoleFlush;
+
+  if StrEqual(Cmd, PP('help')) then
+  begin
+    ConsoleWriteln('Available commands:');
+    ConsoleWriteln('  help        - Show this help message');
+    ConsoleWriteln('  mem         - Show physical memory statistics');
+    ConsoleWriteln('  clear       - Clear the screen');
+    ConsoleWriteln('  echo <text> - Print text to console');
+    ConsoleWriteln('  reboot      - Reboot the system');
+    ConsoleWriteln('  halt        - Halt the CPU');
+  end
+  else if StrEqual(Cmd, PP('mem')) then
+  begin
+    ConsoleWrite('Total RAM    : ');
+    ConsoleWriteDec(MemStats.TotalRamPages div 256);
+    ConsoleWriteln(' MB');
+    ConsoleWrite('Free RAM     : ');
+    ConsoleWriteDec(MemStats.FreePages div 256);
+    ConsoleWrite(' MB (');
+    ConsoleWriteDec(MemStats.FreePages);
+    ConsoleWriteln(' pages)');
+    ConsoleWrite('Bitmap Addr  : ');
+    ConsoleWriteHex(MemStats.BitmapPhysAddr);
+    ConsoleWriteln('');
+    ConsoleWrite('BackBuf Addr : ');
+    ConsoleWriteHex(UInt64(Con.BackBuf));
+    ConsoleWriteln('');
+  end
+  else if StrEqual(Cmd, PP('clear')) then
+  begin
+    ConsoleClear;
+  end
+  else if StrStartsWith(Cmd, PP('echo ')) then
+  begin
+    ConsoleWriteln(AnsiString(PByte(Cmd) + 5));
+  end
+  else if StrEqual(Cmd, PP('reboot')) then
+  begin
+    ConsoleWriteln('Rebooting...');
+    ConsoleFlush;
+    SystemReboot;
+  end
+  else if StrEqual(Cmd, PP('halt')) then
+  begin
+    ConsoleWriteln('System halted.');
+    ConsoleFlush;
+  end
+  else
+  begin
+    ConsoleWrite('Unknown command: ');
+    ConsoleWriteln(AnsiString(Cmd));
+    ConsoleWriteln('Type "help" for available commands.');
+  end;
+end;
+
+procedure RunMiniShell;
+var
+  CmdBuf: array[0..127] of AnsiChar;
+  Len: Integer;
+  Ch: AnsiChar;
+begin
+  ConsoleWriteln('');
+  ConsoleWriteln('Welcome to DelphiOS Mini Shell! Type "help" for commands.');
+
+  while True do
+  begin
+    ConsoleWrite('delphi> ');
+    ConsoleFlush;
+
+    Len := 0;
+    CmdBuf[0] := #0;
+
+    while True do
+    begin
+      Ch := KbdReadChar;
+
+      if (Ch = #10)or(Ch = #13) then // Enter
+      begin
+        CmdBuf[Len] := #0;
+        ConsoleNewLine;
+        ConsoleWriteln('[DEBUG] Enter detected');
+        ConsoleFlush;
+        Break;
+      end
+      else if Ch = #8 then // Backspace
+      begin
+        if Len > 0 then
+        begin
+          Dec(Len);
+          CmdBuf[Len] := #0;
+          ConsoleBackspace;
+          ConsoleFlush;
+        end;
+      end
+      else if (Ch >= ' ') and (Ch <= '~') and (Len < 127) then
+      begin
+        CmdBuf[Len] := Ch;
+        Inc(Len);
+        ConsolePutChar(Ch);
+        ConsoleFlush;
+      end;
+    end;
+
+    ExecuteCommand(@CmdBuf[0]);
+    ConsoleFlush;
+  end;
+end;
+
 procedure KernelMain(BootInfo: PBootInfo); stdcall;
   procedure cli;
   asm
@@ -523,6 +692,8 @@ begin
 
   // 3. Š®¬‚µ‚½‰æ–Ê‚ðVRAM‚ÖˆêŠ‡“]‘—
   ConsoleFlush;
+
+  RunMiniShell;
 
   loop;
 end;
