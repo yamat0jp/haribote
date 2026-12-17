@@ -24,7 +24,10 @@ type
   end;
 
   TConsole = record
-    FB: PCardinal;
+    HWFB: PCardinal;        // 実画面のVRAM (BootInfo^.FrameBufferBase)
+    BackBuf: PCardinal;     // システムRAM上のバックバッファ
+    FB: PCardinal;          // 現在の描画先（通常は BackBuf を指す）
+    BufferBytes: NativeUInt;// 1画面分のバイトサイズ
     Width: Cardinal;
     Height: Cardinal;
     Stride: Cardinal;
@@ -155,32 +158,125 @@ begin
     Result := Cardinal(B) or (Cardinal(G) shl 8) or (Cardinal(R) shl 16);
 end;
 
-procedure ConsoleClear;
+// 安全な高速メモリコピー（8バイト単位の純粋なPascal実装）
+procedure FastCopyBytes(Dst, Src: Pointer; ByteCount: NativeUInt);
 var
-  Y, X: Cardinal;
-  RowPtr: PCardinal;
+  QWordCount, RemBytes: NativeUInt;
+  D64, S64: PUInt64;
+  D8, S8: PByte;
 begin
-  for Y := 0 to Con.Height - 1 do
+  QWordCount := ByteCount shr 3;
+  RemBytes := ByteCount and 7;
+
+  D64 := PUInt64(Dst);
+  S64 := PUInt64(Src);
+  while QWordCount > 0 do
   begin
-    RowPtr := Con.FB;
-    Inc(RowPtr, Y * Con.Stride);
-    for X := 0 to Con.Width - 1 do
+    D64^ := S64^;
+    Inc(D64);
+    Inc(S64);
+    Dec(QWordCount);
+  end;
+
+  if RemBytes > 0 then
+  begin
+    D8 := PByte(D64);
+    S8 := PByte(S64);
+    while RemBytes > 0 do
     begin
-      RowPtr^ := Con.BgColor;
-      Inc(RowPtr);
+      D8^ := S8^;
+      Inc(D8);
+      Inc(S8);
+      Dec(RemBytes);
     end;
   end;
+end;
+
+// バックバッファの内容をVRAM（実画面）へ一括転送
+procedure ConsoleFlush;
+begin
+  if (Con.BackBuf <> nil) and (Con.HWFB <> nil) then
+    FastCopyBytes(Con.HWFB, Con.BackBuf, Con.BufferBytes);
+end;
+
+// 画面を背景色で塗りつぶし（64bit単位で高速クリア）
+procedure ConsoleClear;
+var
+  TotalQWords: NativeUInt;
+  Color64: UInt64;
+  P: PUInt64;
+begin
+  Color64 := UInt64(Con.BgColor) or (UInt64(Con.BgColor) shl 32);
+  TotalQWords := Con.BufferBytes shr 3;
+  P := PUInt64(Con.FB);
+
+  while TotalQWords > 0 do
+  begin
+    P^ := Color64;
+    Inc(P);
+    Dec(TotalQWords);
+  end;
+
   Con.CursorX := 0;
   Con.CursorY := 0;
 end;
 
-procedure ConsoleInit(BootInfo: PBootInfo; FgR, FgG, FgB, BgR, BgG, BgB: Byte);
+// バックバッファ上の1行分（FONT_H スキャンライン）を高速スクロール
+procedure ConsoleScroll;
+var
+  TotalTextHeight, RowBytes, Y, X: Cardinal;
+  DstRow, SrcRow, ClearPtr: PCardinal;
 begin
-  Con.FB := PCardinal(BootInfo^.FrameBufferBase);
+  TotalTextHeight := Con.Rows * FONT_H;
+  if TotalTextHeight <= FONT_H then
+    Exit;
+
+  RowBytes := Con.Cols * FONT_W * 4;
+
+  // 2行目以降を1行分上へ高速コピー
+  for Y := 0 to TotalTextHeight - FONT_H - 1 do
+  begin
+    DstRow := Con.FB;
+    Inc(DstRow, (MARGIN_Y + Y) * Con.Stride + MARGIN_X);
+    SrcRow := Con.FB;
+    Inc(SrcRow, (MARGIN_Y + Y + FONT_H) * Con.Stride + MARGIN_X);
+    FastCopyBytes(DstRow, SrcRow, RowBytes);
+  end;
+
+  // 最下行を背景色で消去
+  for Y := TotalTextHeight - FONT_H to TotalTextHeight - 1 do
+  begin
+    ClearPtr := Con.FB;
+    Inc(ClearPtr, (MARGIN_Y + Y) * Con.Stride + MARGIN_X);
+    for X := 0 to Con.Cols * FONT_W - 1 do
+    begin
+      ClearPtr^ := Con.BgColor;
+      Inc(ClearPtr);
+    end;
+  end;
+end;
+
+procedure ConsoleInit(BootInfo: PBootInfo; FgR, FgG, FgB, BgR, BgG, BgB: Byte);
+var
+  NeededPages: UInt64;
+begin
+  Con.HWFB := PCardinal(BootInfo^.FrameBufferBase);
   Con.Width := BootInfo^.HorizontalResolution;
   Con.Height := BootInfo^.VerticalResolution;
   Con.Stride := BootInfo^.PixelsPerScanLine;
   Con.PixelFormat := BootInfo^.PixelFormat;
+  Con.BufferBytes := NativeUInt(Con.Height) * NativeUInt(Con.Stride) * 4;
+
+  // 物理メモリマネージャから1画面分の連続RAMを確保
+  NeededPages := (Con.BufferBytes + PAGE_SIZE - 1) div PAGE_SIZE;
+  Con.BackBuf := PCardinal(AllocPages(NeededPages));
+
+  // 確保に成功すれば BackBuf を描画先に、失敗時は VRAM 直書きにフォールバック
+  if Con.BackBuf <> nil then
+    Con.FB := Con.BackBuf
+  else
+    Con.FB := Con.HWFB;
+
   Con.Cols := (Con.Width - MARGIN_X * 2) div FONT_W;
   Con.Rows := (Con.Height - MARGIN_Y * 2) div FONT_H;
   Con.FgColor := MakeColor(Con.PixelFormat, FgR, FgG, FgB);
@@ -393,14 +489,40 @@ begin
   if (BootInfo = nil) or (BootInfo^.FrameBufferBase = 0) then
     err_halt;
 
+  // 1. バックバッファを確保できるよう、先に物理メモリマネージャを初期化
+  PhysMemInit(BootInfo^.MemoryMap, BootInfo^.MemoryMapSize, BootInfo^.DescriptorSize);
+
+  // 2. RAMバックバッファ付きコンソールを初期化
   ConsoleInit(BootInfo, 255, 255, 255, 15, 50, 85);
 
   ConsoleWriteln('====================================================');
-  ConsoleWriteln(' Pure Delphi 64-bit OS Kernel - Physical Memory Mgr');
+  ConsoleWriteln(' Pure Delphi 64-bit OS Kernel - Fast Double Buffer');
   ConsoleWriteln('====================================================');
   ConsoleWriteln('');
 
-  PrintMemorySummary(BootInfo);
+  ConsoleWrite('BackBuffer Addr  : ');
+  ConsoleWriteHex(UInt64(Con.BackBuf));
+  ConsoleWriteln('');
+
+  ConsoleWrite('Buffer Size      : ');
+  ConsoleWriteDec(Con.BufferBytes div 1024);
+  ConsoleWriteln(' KB');
+
+  ConsoleWrite('Free RAM Remain  : ');
+  ConsoleWriteDec(MemStats.FreePages div 256);
+  ConsoleWriteln(' MB');
+  ConsoleWriteln('');
+
+  // 以前は重かった150行スクロールを一気に描画
+  for var I := 1 to 150 do
+  begin
+    ConsoleWrite('Fast BackBuffer scroll log line #');
+    ConsoleWriteDec(I);
+    ConsoleWriteln(' - OK');
+  end;
+
+  // 3. 完成した画面をVRAMへ一括転送
+  ConsoleFlush;
 
   loop;
 end;

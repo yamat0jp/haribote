@@ -47,6 +47,7 @@ var
 procedure PhysMemInit(MemoryMap: Pointer; MemoryMapSize, DescriptorSize: NativeUInt);
 function AllocPage: Pointer;
 procedure FreePage(PageAddr: Pointer);
+function AllocPages(PageCount: UInt64): Pointer; // ← 追加
 
 implementation
 
@@ -248,6 +249,57 @@ begin
   end;
 
   Result := nil;
+end;
+
+// 連続する PageCount 枚の 4KB 物理ページを確保（バックバッファやDMAバッファ用）
+function AllocPages(PageCount: UInt64): Pointer;
+var
+  StartIdx, RunLen, I, J: UInt64;
+  P: PUInt64;
+  QWordCount: UInt64;
+begin
+  if (Bitmap = nil) or (PageCount = 0) then
+    Exit(nil);
+
+  StartIdx := MIN_USABLE_ADDR div PAGE_SIZE;
+  RunLen := 0;
+
+  for I := MIN_USABLE_ADDR div PAGE_SIZE to TotalManagedPages - 1 do
+  begin
+    if not TestBit(I) then
+    begin
+      if RunLen = 0 then
+        StartIdx := I;
+      Inc(RunLen);
+
+      if RunLen = PageCount then
+      begin
+        // 見つかった連続領域を使用済みにマーク
+        for J := StartIdx to StartIdx + PageCount - 1 do
+        begin
+          SetBit(J);
+          Dec(MemStats.FreePages);
+        end;
+
+        Result := Pointer(StartIdx * PAGE_SIZE);
+
+        // 確保領域をゼロクリア（64bit単位）
+        P := PUInt64(Result);
+        QWordCount := (PageCount * PAGE_SIZE) div 8;
+        while QWordCount > 0 do
+        begin
+          P^ := 0;
+          Inc(P);
+          Dec(QWordCount);
+        end;
+        Exit;
+      end;
+    end
+    else
+      RunLen := 0;
+  end;
+
+  Result := nil; // 連続した空きページが不足
 end;
 
 procedure FreePage(PageAddr: Pointer);
