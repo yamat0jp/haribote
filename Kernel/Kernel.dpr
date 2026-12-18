@@ -150,6 +150,7 @@ const
 
 var
   Con: TConsole;
+  CmdBuf: array [0..127] of AnsiChar;
 
 function MakeColor(PixelFormat: Cardinal; R, G, B: Byte): Cardinal;
 begin
@@ -504,8 +505,8 @@ begin
   Result := True;
 end;
 
-procedure ExecuteCommand(Cmd: PAnsiChar);
-  function PP(data: string): PAnsiChar;
+procedure ExecuteCommand;
+  function PP(const data: string): PAnsiChar; inline;
   var
     code: AnsiString;
   begin
@@ -520,14 +521,10 @@ procedure ExecuteCommand(Cmd: PAnsiChar);
     jmp @hlt_forever
   end;
 begin
-  if Cmd^ = #0 then
+  if CmdBuf[0] = #0 then
     Exit;
 
-  ConsoleWrite('[DEBUG] Cmd = ');
-  ConsoleWriteln(Cmd^);
-  ConsoleFlush;
-
-  if StrEqual(Cmd, PP('help')) then
+  if StrEqual(@CmdBuf, PP('help')) then
   begin
     ConsoleWriteln('Available commands:');
     ConsoleWriteln('  help        - Show this help message');
@@ -537,7 +534,7 @@ begin
     ConsoleWriteln('  reboot      - Reboot the system');
     ConsoleWriteln('  halt        - Halt the CPU');
   end
-  else if StrEqual(Cmd, PP('mem')) then
+  else if StrEqual(@CmdBuf, PP('mem')) then
   begin
     ConsoleWrite('Total RAM    : ');
     ConsoleWriteDec(MemStats.TotalRamPages div 256);
@@ -554,36 +551,38 @@ begin
     ConsoleWriteHex(UInt64(Con.BackBuf));
     ConsoleWriteln('');
   end
-  else if StrEqual(Cmd, PP('clear')) then
+  else if StrEqual(@CmdBuf, PP('clear')) then
   begin
     ConsoleClear;
   end
-  else if StrStartsWith(Cmd, PP('echo ')) then
+  else if StrStartsWith(@CmdBuf, PP('echo ')) then
   begin
-    ConsoleWriteln(AnsiString(PByte(Cmd) + 5));
+    ConsoleWriteln(CmdBuf[5]);
   end
-  else if StrEqual(Cmd, PP('reboot')) then
+  else if StrEqual(@CmdBuf, PP('reboot')) then
   begin
     ConsoleWriteln('Rebooting...');
     ConsoleFlush;
     SystemReboot;
   end
-  else if StrEqual(Cmd, PP('halt')) then
+  else if StrEqual(@CmdBuf, PP('halt')) then
   begin
     ConsoleWriteln('System halted.');
     ConsoleFlush;
+    forever;
   end
   else
   begin
     ConsoleWrite('Unknown command: ');
-    ConsoleWriteln(AnsiString(Cmd));
+    ConsoleWriteln(CmdBuf);
     ConsoleWriteln('Type "help" for available commands.');
   end;
 end;
 
+procedure KernelEntry(BootInfo: PBootInfo); forward;
+
 procedure RunMiniShell;
 var
-  CmdBuf: array[0..127] of AnsiChar;
   Len: Integer;
   Ch: AnsiChar;
 begin
@@ -606,7 +605,6 @@ begin
       begin
         CmdBuf[Len] := #0;
         ConsoleNewLine;
-        ConsoleWriteln('[DEBUG] Enter detected');
         ConsoleFlush;
         Break;
       end
@@ -629,7 +627,7 @@ begin
       end;
     end;
 
-    ExecuteCommand(@CmdBuf[0]);
+    ExecuteCommand;
     ConsoleFlush;
   end;
 end;
@@ -638,7 +636,6 @@ procedure KernelMain(BootInfo: PBootInfo); stdcall;
   procedure cli;
   asm
     cli
-    and rsp, -16  // x86-64 SSE命令用にスタックを16バイト境界へ揃える
   end;
   procedure err_halt;
     asm
@@ -698,9 +695,22 @@ begin
   loop;
 end;
 
+// Pe2Bin.exe / BootLoader から直接ジャンプされる純粋アセンブラ入口
+procedure KernelEntry(BootInfo: PBootInfo);
+asm
+  .NOFRAME
+  cli
+  and rsp, -16      // RSP を確実に 16バイト境界 (mod 16 = 0) へ揃える
+  sub rsp, 32       // Win64 ABI 必須のシャドウスペース 32バイトを確保
+  call KernelMain   // リターンアドレス8バイトを積み、KernelMain 入口で mod 16 = 8 にする
+  add rsp, 32
+@halt:
+  hlt
+  jmp @halt
+end;
+
 exports
-  KernelMain;
+  KernelEntry name 'KernelMain';
 
 begin
 end.
-
