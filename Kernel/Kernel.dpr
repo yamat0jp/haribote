@@ -385,6 +385,21 @@ begin
   end;
 end;
 
+procedure ConsoleWriteSafe(S: PAnsiChar; MaxLen: Integer);
+var
+  Count: Integer;
+begin
+  if S = nil then
+    Exit;
+  Count := 0;
+  while (S^ <> #0) and (Count < MaxLen) do
+  begin
+    ConsolePutChar(S^);
+    Inc(S);
+    Inc(Count);
+  end;
+end;
+
 // ローカル配列を使わず上位桁から直接出力する 10進数表示
 procedure ConsoleWriteDec(Value: UInt64);
 var
@@ -552,12 +567,11 @@ begin
     ConsoleWriteln('');
   end
   else if StrEqual(@CmdBuf, PP('clear')) then
-  begin
-    ConsoleClear;
-  end
+    ConsoleClear
   else if StrStartsWith(@CmdBuf, PP('echo ')) then
   begin
-    ConsoleWriteln(CmdBuf[5]);
+    ConsoleWriteSafe(@CmdBuf[5],122);
+    ConsoleNewLine;
   end
   else if StrEqual(@CmdBuf, PP('reboot')) then
   begin
@@ -574,7 +588,8 @@ begin
   else
   begin
     ConsoleWrite('Unknown command: ');
-    ConsoleWriteln(CmdBuf);
+    ConsoleWriteSafe(@CmdBuf,127);
+    ConsoleNewLine;
     ConsoleWriteln('Type "help" for available commands.');
   end;
 end;
