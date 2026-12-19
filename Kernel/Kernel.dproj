@@ -111,6 +111,8 @@ $(PostBuildEvent)]]></PostBuildEvent>
         </DelphiCompile>
         <DCCReference Include="PhysMem.pas"/>
         <DCCReference Include="Keyboard.pas"/>
+        <DCCReference Include="Idt.pas"/>
+        <DCCReference Include="Mouse.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

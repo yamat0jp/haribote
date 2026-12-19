@@ -4,7 +4,9 @@ program Kernel;
 
 uses
   PhysMem in 'PhysMem.pas',
-  Keyboard in 'Keyboard.pas';
+  Keyboard in 'Keyboard.pas',
+  Idt in 'Idt.pas',
+  Mouse in 'Mouse.pas';
 
 type
   PCardinal = ^Cardinal;
@@ -152,12 +154,96 @@ var
   Con: TConsole;
   CmdBuf: array [0..127] of AnsiChar;
 
+  PrevMouseX: Integer = -1;
+  PrevMouseY: Integer = -1;
+
 function MakeColor(PixelFormat: Cardinal; R, G, B: Byte): Cardinal;
 begin
   if PixelFormat = PixelRedGreenBlueReserved8BitPerColor then
     Result := Cardinal(R) or (Cardinal(G) shl 8) or (Cardinal(B) shl 16)
   else
     Result := Cardinal(B) or (Cardinal(G) shl 8) or (Cardinal(R) shl 16);
+end;
+
+// バックバッファの該当領域（12x12）を実画面へ戻してカーソルを消す
+procedure RestoreMouseBg(MX, MY: Integer);
+var
+  DX, DY, SX, SY: Integer;
+  Dst, Src: PCardinal;
+begin
+  if (MX < 0) or (MY < 0) then
+    Exit;
+  for DY := 0 to 11 do
+  begin
+    SY := MY + DY;
+    if (SY < 0) or (SY >= Integer(Con.Height)) then
+      Continue;
+    for DX := 0 to 11 do
+    begin
+      SX := MX + DX;
+      if (SX < 0) or (SX >= Integer(Con.Width)) then
+        Continue;
+      Src := Con.BackBuf;
+      Inc(Src, SY * Integer(Con.Stride) + SX);
+      Dst := Con.HWFB;
+      Inc(Dst, SY * Integer(Con.Stride) + SX);
+      Dst^ := Src^;
+    end;
+  end;
+end;
+
+// 実画面（HWFB）上にマウスカーソル（白い矢印／クリック時は赤）を描く
+procedure DrawMouseCursor(MX, MY: Integer; Buttons: Byte);
+const
+  CursorShape: array[0..11] of Word = (
+    %100000000000,
+    %110000000000,
+    %111000000000,
+    %111100000000,
+    %111110000000,
+    %111111000000,
+    %111111100000,
+    %111111110000,
+    %111110000000,
+    %110110000000,
+    %100011000000,
+    %000011000000
+  );
+var
+  DX, DY, SX, SY: Integer;
+  Color: Cardinal;
+  Dst: PCardinal;
+begin
+  RestoreMouseBg(PrevMouseX, PrevMouseY);
+
+  if (Buttons and $01) <> 0 then
+    Color := MakeColor(Con.PixelFormat, 255, 80, 80)   // 左クリック中は赤
+  else if (Buttons and $02) <> 0 then
+    Color := MakeColor(Con.PixelFormat, 80, 255, 80)   // 右クリック中は緑
+  else
+    Color := MakeColor(Con.PixelFormat, 255, 255, 255); // 通常は白
+
+  for DY := 0 to 11 do
+  begin
+    SY := MY + DY;
+    if (SY < 0) or (SY >= Integer(Con.Height)) then
+      Continue;
+    for DX := 0 to 11 do
+    begin
+      SX := MX + DX;
+      if (SX < 0) or (SX >= Integer(Con.Width)) then
+        Continue;
+      if (CursorShape[DY] and (1 shl (11 - DX))) <> 0 then
+      begin
+        Dst := Con.HWFB;
+        Inc(Dst, SY * Integer(Con.Stride) + SX);
+        Dst^ := Color;
+      end;
+    end;
+  end;
+
+  PrevMouseX := MX;
+  PrevMouseY := MY;
 end;
 
 // 安全な高速メモリコピー（8バイト単位の純粋なPascal実装）
@@ -199,6 +285,7 @@ procedure ConsoleFlush;
 begin
   if (Con.BackBuf <> nil) and (Con.HWFB <> nil) then
     FastCopyBytes(Con.HWFB, Con.BackBuf, Con.BufferBytes);
+  if PrevMouseX >= 0 then DrawMouseCursor(PrevMouseX, PrevMouseY, 0);
 end;
 
 // 画面を背景色で塗りつぶし（64bit単位で高速クリア）
@@ -429,6 +516,22 @@ begin
   end;
 end;
 
+procedure OnCpuException(Vector, ErrorCode, RipAddr: UInt64);
+begin
+  ConsoleWriteln('');
+  ConsoleWriteln('*** CPU EXCEPTION ***');
+  ConsoleWrite('Vector     : ');
+  ConsoleWriteDec(Vector);
+  ConsoleWriteln('');
+  ConsoleWrite('Error Code : ');
+  ConsoleWriteHex(ErrorCode);
+  ConsoleWriteln('');
+  ConsoleWrite('RIP        : ');
+  ConsoleWriteHex(RipAddr);
+  ConsoleWriteln('');
+  ConsoleFlush;
+end;
+
 procedure PrintMemorySummary(BootInfo: PBootInfo);
 var
   CurPtr, EndPtr: PByte;
@@ -600,6 +703,13 @@ procedure RunMiniShell;
 var
   Len: Integer;
   Ch: AnsiChar;
+
+  Kind: Byte;
+  MState: TMouseState;
+  procedure pause;
+  asm
+    pause
+  end;
 begin
   ConsoleWriteln('');
   ConsoleWriteln('Welcome to DelphiOS Mini Shell! Type "help" for commands.');
@@ -614,32 +724,48 @@ begin
 
     while True do
     begin
-      Ch := KbdReadChar;
+      Kind := PS2DataKind;
 
-      if (Ch = #10)or(Ch = #13) then // Enter
+      if Kind = 2 then
       begin
-        CmdBuf[Len] := #0;
-        ConsoleNewLine;
-        ConsoleFlush;
-        Break;
+        // マウスデータが届いたらカーソルを更新
+        if MousePoll(MState) then
+          DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
+        Continue;
       end
-      else if Ch = #8 then // Backspace
+      else if Kind = 1 then
       begin
-        if Len > 0 then
+        // キーボードデータが届いたときだけ読み取る（即座に返る）
+        Ch := KbdReadChar;
+        // 既存の Enter / Backspace / 通常文字処理...
+
+        if (Ch = #10)or(Ch = #13) then // Enter
         begin
-          Dec(Len);
           CmdBuf[Len] := #0;
-          ConsoleBackspace;
+          ConsoleNewLine;
+          ConsoleFlush;
+          Break;
+        end
+        else if Ch = #8 then // Backspace
+        begin
+          if Len > 0 then
+          begin
+            Dec(Len);
+            CmdBuf[Len] := #0;
+            ConsoleBackspace;
+            ConsoleFlush;
+          end;
+        end
+        else if (Ch >= ' ') and (Ch <= '~') and (Len < 127) then
+        begin
+          CmdBuf[Len] := Ch;
+          Inc(Len);
+          ConsolePutChar(Ch);
           ConsoleFlush;
         end;
       end
-      else if (Ch >= ' ') and (Ch <= '~') and (Len < 127) then
-      begin
-        CmdBuf[Len] := Ch;
-        Inc(Len);
-        ConsolePutChar(Ch);
-        ConsoleFlush;
-      end;
+      else
+        pause;
     end;
 
     ExecuteCommand;
@@ -675,6 +801,9 @@ begin
 
   // 2. RAMバックバッファ付きコンソールを初期化
   ConsoleInit(BootInfo, 255, 255, 255, 15, 50, 85);
+  MouseInit(con.Width,con.Height);
+
+  IdtInit(@OnCpuException);
 
   ConsoleWriteln('====================================================');
   ConsoleWriteln(' Pure Delphi 64-bit OS Kernel - Fast Double Buffer');
