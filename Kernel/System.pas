@@ -26,6 +26,10 @@ type
   WideChar = Char;
   PWideChar = ^WideChar;
 
+  PCardinal = ^Cardinal;
+  PAnsiChar = ^AnsiChar;
+
+
 procedure _InitExe;
 procedure _Halt0;
 

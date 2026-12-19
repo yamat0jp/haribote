@@ -113,6 +113,7 @@ $(PostBuildEvent)]]></PostBuildEvent>
         <DCCReference Include="Keyboard.pas"/>
         <DCCReference Include="Idt.pas"/>
         <DCCReference Include="Mouse.pas"/>
+        <DCCReference Include="Window.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

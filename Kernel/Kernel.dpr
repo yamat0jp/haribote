@@ -6,13 +6,10 @@ uses
   PhysMem in 'PhysMem.pas',
   Keyboard in 'Keyboard.pas',
   Idt in 'Idt.pas',
-  Mouse in 'Mouse.pas';
+  Mouse in 'Mouse.pas',
+  Window in 'Window.pas';
 
 type
-  PCardinal = ^Cardinal;
-  PAnsiChar = ^AnsiChar;
-
-
   PBootInfo = ^TBootInfo;
   TBootInfo = record
     FrameBufferBase: UInt64;
@@ -156,6 +153,8 @@ var
 
   PrevMouseX: Integer = -1;
   PrevMouseY: Integer = -1;
+
+  MainWin: TWindow;
 
 function MakeColor(PixelFormat: Cardinal; R, G, B: Byte): Cardinal;
 begin
@@ -402,6 +401,37 @@ begin
   end;
 end;
 
+procedure DrawCharPx(PX, PY: Integer; Ch: AnsiChar; FgColor, BgColor: Cardinal);
+var
+  GlyphIdx, Bits: Byte;
+  GY, GX, SX, SY: Integer;
+  PixelPtr: PCardinal;
+begin
+  GlyphIdx := Ord(Ch);
+  if (GlyphIdx < $20) or (GlyphIdx > $7E) then
+    GlyphIdx := Ord('?');
+
+  for GY := 0 to FONT_H - 1 do
+  begin
+    SY := PY + GY;
+    if (SY < 0) or (SY >= Integer(Con.Height)) then
+      Continue;
+    Bits := Font8x8[GlyphIdx, GY];
+    for GX := 0 to FONT_W - 1 do
+    begin
+      SX := PX + GX;
+      if (SX < 0) or (SX >= Integer(Con.Width)) then
+        Continue;
+      PixelPtr := Con.FB;
+      Inc(PixelPtr, SY * Integer(Con.Stride) + SX);
+      if (Bits and ($80 shr GX)) <> 0 then
+        PixelPtr^ := FgColor
+      else
+        PixelPtr^ := BgColor;
+    end;
+  end;
+end;
+
 procedure ConsoleBackspace;
 begin
   if Con.CursorX > 0 then
@@ -514,6 +544,91 @@ begin
     Value := Value mod Divisor;
     Divisor := Divisor div 10;
   end;
+end;
+
+procedure RunGuiDemo;
+var
+  s: AnsiString;
+  Kind: Byte;
+  Ch: AnsiChar;
+  MState: TMouseState;
+  PrevButtons: Byte;
+  NeedRedraw: Boolean;
+  DesktopColor: Cardinal;
+  procedure pause;
+  asm
+    pause
+  end;
+begin
+  GuiInit(Con.BackBuf, Con.Width, Con.Height, Con.Stride, @DrawCharPx);
+
+  DesktopColor := MakeColor(Con.PixelFormat, 20, 60, 100);
+
+  s:='DelphiOS Window';
+  MainWin.X := 160;
+  MainWin.Y := 120;
+  MainWin.W := 360;
+  MainWin.H := 180;
+  MainWin.Title := PAnsiChar(s);
+  MainWin.TitleHeight := 22;
+  MainWin.BodyColor := MakeColor(Con.PixelFormat, 235, 238, 242);
+  MainWin.TitleColor := MakeColor(Con.PixelFormat, 30, 90, 160);
+  MainWin.BorderColor := MakeColor(Con.PixelFormat, 255, 255, 255);
+  MainWin.TextColor := MakeColor(Con.PixelFormat, 20, 20, 20);
+  MainWin.Visible := True;
+  MainWin.Dragging := False;
+
+  PrevButtons := 0;
+  MState.X := Con.Width div 2;
+  MState.Y := Con.Height div 2;
+  MState.Buttons := 0;
+
+  PrevMouseX := -1;
+  PrevMouseY := -1;
+
+  // 初回描画
+  FillRect(0, 0, Con.Width, Con.Height, DesktopColor);
+  DrawWindow(MainWin);
+  ConsoleFlush;
+  DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
+
+  while MainWin.Visible do
+  begin
+    Kind := PS2DataKind;
+    if Kind = 2 then
+    begin
+      if MousePoll(MState) then
+      begin
+        NeedRedraw := UpdateWindowMouse(MainWin, MState.X, MState.Y, MState.Buttons, PrevButtons);
+        PrevButtons := MState.Buttons;
+
+        if NeedRedraw then
+        begin
+          FillRect(0, 0, Con.Width, Con.Height, DesktopColor);
+          DrawWindow(MainWin);
+          PrevMouseX := -1; // 画面全体を描き直した直後は古い位置の復元をスキップ
+          PrevMouseY := -1;
+          ConsoleFlush;
+        end;
+
+        DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
+      end;
+    end
+    else if Kind = 1 then
+    begin
+      Ch := KbdReadChar;
+      if Ch = #27 then // ESCキーで終了してシェルに戻る
+        Break;
+    end
+    else
+      pause;
+  end;
+
+  // シェルに戻る前に画面をクリア
+  PrevMouseX := -1;
+  PrevMouseY := -1;
+  ConsoleClear;
+  ConsoleFlush;
 end;
 
 procedure OnCpuException(Vector, ErrorCode, RipAddr: UInt64);
@@ -688,6 +803,8 @@ begin
     ConsoleFlush;
     forever;
   end
+  else if StrEqual(@CmdBuf[0], 'gui') then
+    RunGuiDemo
   else
   begin
     ConsoleWrite('Unknown command: ');
@@ -695,6 +812,7 @@ begin
     ConsoleNewLine;
     ConsoleWriteln('Type "help" for available commands.');
   end;
+
 end;
 
 procedure KernelEntry(BootInfo: PBootInfo); forward;
