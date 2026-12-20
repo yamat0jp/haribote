@@ -7,7 +7,8 @@ uses
   Keyboard in 'Keyboard.pas',
   Idt in 'Idt.pas',
   Mouse in 'Mouse.pas',
-  Window in 'Window.pas';
+  Window in 'Window.pas',
+  Assembler in 'Assembler.pas';
 
 type
   PBootInfo = ^TBootInfo;
@@ -156,6 +157,14 @@ var
 
   GuiCanvas: TCanvas;
   WinMgr: TWindowManager;
+
+function PP(const str: string): PAnsiChar;
+var
+  data: AnsiString;
+begin
+  data:=str;
+  result:=PAnsiChar(data);
+end;
 
 function MakeColor(PixelFormat: Cardinal; R, G, B: Byte): Cardinal;
 begin
@@ -547,6 +556,38 @@ begin
   end;
 end;
 
+procedure OnWindowButtonClick(WinId, BtnId: Integer);
+var
+  I: Integer;
+begin
+  case BtnId of
+    1: // 「Msg」ボタン: クリックしたウィンドウの文言を切り替える
+      begin
+        for I := 0 to WinMgr.Count - 1 do
+          if WinMgr.Wins[I].Id = WinId then
+          begin
+            WinMgr.Wins[I].Line2 := PP('Button clicked!');
+            Break;
+          end;
+      end;
+
+    2: // 「Close」ボタン: そのウィンドウを非表示にする
+      begin
+        for I := 0 to WinMgr.Count - 1 do
+          if WinMgr.Wins[I].Id = WinId then
+          begin
+            WinMgr.Wins[I].Visible := False;
+            Break;
+          end;
+      end;
+
+    3: // 「Reboot」ボタン: システム再起動
+      begin
+        SystemReboot;
+      end;
+  end;
+end;
+
 procedure RunGuiDemo;
 var
   bool: Boolean;
@@ -557,17 +598,6 @@ var
   PrevButtons: Byte;
   NeedRedraw: Boolean;
   DesktopColor: Cardinal;
-  function PP(const str: string): PAnsiChar; inline;
-  var
-    data: AnsiString;
-  begin
-    data:=str;
-    result:=PAnsiChar(data);
-  end;
-  procedure pause;
-  asm
-    pause
-  end;
 begin
   GuiCanvas.Init(Con.BackBuf, Con.Width, Con.Height, Con.Stride, @DrawCharPx);
   WinMgr.Clear;
@@ -586,6 +616,10 @@ begin
   W.BorderColor := MakeColor(Con.PixelFormat, 255, 255, 255);
   W.TextColor := MakeColor(Con.PixelFormat, 20, 20, 20);
   W.Visible := True;
+  W.ClearButtons;
+  W.AddButton(1, 16, 80, 88, 28, PP('Click'), @OnWindowButtonClick);
+  W.AddButton(2, 116, 80, 88, 28, PP('Close'), @OnWindowButtonClick);
+  W.AddButton(3, 216, 80, 88, 28, PP('Reboot'), @OnWindowButtonClick);
   WinMgr.Add(W);
 
   W.Id := 1;
@@ -594,7 +628,9 @@ begin
   W.Line1 := PP('Drag title bar to move.');
   W.Line2 := PP('Click [X] to hide window.');
   W.ActiveTitleColor := MakeColor(Con.PixelFormat, 20, 120, 90);
+  W.ClearButtons;
   WinMgr.Add(W);
+
 
   PrevButtons := 0;
   MState.X := Con.Width div 2;
@@ -651,6 +687,9 @@ begin
 end;
 
 procedure OnCpuException(Vector, ErrorCode, RipAddr: UInt64);
+var
+  I: Integer;
+  CodePtr: PByte;
 begin
   ConsoleWriteln('');
   ConsoleWriteln('*** CPU EXCEPTION ***');
@@ -662,6 +701,18 @@ begin
   ConsoleWriteln('');
   ConsoleWrite('RIP        : ');
   ConsoleWriteHex(RipAddr);
+  ConsoleWriteln('');
+  ConsoleFlush;
+
+  // 既存の Vector / Error Code / RIP 表示のあと
+  ConsoleWrite('Bytes      : ');
+  CodePtr := PByte(RipAddr);
+  for I := 0 to 15 do
+  begin
+    ConsoleWriteHex(CodePtr^); // 1バイト表示用ヘルパーがあればそれを使用
+    ConsolePutChar(' ');
+    Inc(CodePtr);
+  end;
   ConsoleWriteln('');
   ConsoleFlush;
 end;
@@ -758,20 +809,6 @@ begin
 end;
 
 procedure ExecuteCommand;
-  function PP(const data: string): PAnsiChar; inline;
-  var
-    code: AnsiString;
-  begin
-    code:=data;
-    result:=PAnsiChar(code);
-  end;
-  procedure forever;
-  asm
-    cli
-  @hlt_forever:
-    hlt
-    jmp @hlt_forever
-  end;
 begin
   if CmdBuf[0] = #0 then
     Exit;
@@ -843,10 +880,6 @@ var
 
   Kind: Byte;
   MState: TMouseState;
-  procedure pause;
-  asm
-    pause
-  end;
 begin
   ConsoleWriteln('');
   ConsoleWriteln('Welcome to DelphiOS Mini Shell! Type "help" for commands.');
@@ -911,22 +944,6 @@ begin
 end;
 
 procedure KernelMain(BootInfo: PBootInfo); stdcall;
-  procedure cli;
-  asm
-    cli
-  end;
-  procedure err_halt;
-    asm
-    @err_halt:
-      hlt
-      jmp @err_halt
-    end;
-  procedure loop;
-  asm
-  @main_loop:
-    hlt
-    jmp @main_loop
-  end;
 begin
   cli;
 

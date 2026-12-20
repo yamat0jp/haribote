@@ -2,9 +2,7 @@ unit Keyboard;
 
 interface
 
-// ポート I/O（Win64 ABI: 第1引数 RCX, 第2引数 RDX, 戻り値 RAX）
-function InPortByte(Port: Word): Byte;
-procedure OutPortByte(Port: Word; Value: Byte);
+uses Assembler;
 
 // PS/2 キーボードのキー入力を1文字待つ（ブロッキング・ASCIIを返す）
 function KbdReadChar: AnsiChar;
@@ -44,29 +42,11 @@ const
 var
   ShiftPressed: Boolean = False;
 
-function InPortByte(Port: Word): Byte;
-asm
-  mov dx, cx
-  xor eax, eax
-  in al, dx
-end;
-
-procedure OutPortByte(Port: Word; Value: Byte);
-asm
-  mov al, dl
-  mov dx, cx
-  out dx, al
-end;
-
 function KbdReadChar: AnsiChar;
 var
   ScanCode: Byte;
   IsRelease: Boolean;
   Ch: AnsiChar;
-  procedure pause;
-  asm
-    pause
-  end;
 begin
   while True do
   begin
@@ -110,12 +90,6 @@ end;
 procedure SystemReboot;
 var
   Good: Byte;
-  procedure loop;
-  asm
-  @halt_loop:
-    hlt
-    jmp @halt_loop
-  end;
 begin
   // 入力バッファが空になるのを待って CPU リセットコマンド (0xFE) を送信
   repeat

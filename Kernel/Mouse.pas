@@ -2,6 +2,8 @@ unit Mouse;
 
 interface
 
+uses Assembler;
+
 type
   TMouseState = record
     X: Integer;
