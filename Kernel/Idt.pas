@@ -2,8 +2,6 @@ unit Idt;
 
 interface
 
-uses Assembler;
-
 // 画面に例外メッセージを出すためのコールバック型
 type
   TExceptionPrintProc = procedure(Vector: UInt64; ErrorCode: UInt64; RipAddr: UInt64);
@@ -17,6 +15,8 @@ procedure IdtInit(PrintProc: TExceptionPrintProc);
 procedure TriggerDivideByZero;
 
 implementation
+
+uses Assembler;
 
 type
   TIdtEntry = packed record
@@ -76,6 +76,8 @@ begin
   SetIdtGate(0,  @Isr0_DivideError,        CS, $8E);
   SetIdtGate(13, @Isr13_GeneralProtection, CS, $8E);
   SetIdtGate(14, @Isr14_PageFault,         CS, $8E);
+
+  SetIdtGate(32, @Irq0Stub, CS, $8E);
 
   IdtDesc.Limit := SizeOf(IdtTable) - 1;
   IdtDesc.Base  := UInt64(@IdtTable[0]);

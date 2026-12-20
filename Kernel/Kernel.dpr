@@ -8,7 +8,8 @@ uses
   Idt in 'Idt.pas',
   Mouse in 'Mouse.pas',
   Window in 'Window.pas',
-  Assembler in 'Assembler.pas';
+  Assembler in 'Assembler.pas',
+  Timer in 'Timer.pas';
 
 type
   PBootInfo = ^TBootInfo;
@@ -598,6 +599,8 @@ var
   PrevButtons: Byte;
   NeedRedraw: Boolean;
   DesktopColor: Cardinal;
+  UptimeBuf: array[0..8] of AnsiChar;
+  LastSec, CurSec: UInt64;
 begin
   GuiCanvas.Init(Con.BackBuf, Con.Width, Con.Height, Con.Stride, @DrawCharPx);
   WinMgr.Clear;
@@ -631,11 +634,15 @@ begin
   W.ClearButtons;
   WinMgr.Add(W);
 
-
   PrevButtons := 0;
   MState.X := Con.Width div 2;
   MState.Y := Con.Height div 2;
   MState.Buttons := 0;
+
+  // èâä˙ï\é¶
+  LastSec := UptimeSeconds;
+  FormatUptime(@UptimeBuf[0]);
+  WinMgr.ClockText := @UptimeBuf[0];
 
   PrevMouseX := -1;
   PrevMouseY := -1;
@@ -645,8 +652,21 @@ begin
   ConsoleFlush;
   DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
 
-  while W.Visible do
+  while true do
   begin
+    CurSec := UptimeSeconds;
+    if CurSec <> LastSec then
+    begin
+      LastSec := CurSec;
+      FormatUptime(@UptimeBuf[0]);
+      WinMgr.ClockText := @UptimeBuf[0];
+      PrevMouseX := -1;
+      PrevMouseY := -1;
+      WinMgr.DrawAll(GuiCanvas, DesktopColor);
+      ConsoleFlush;
+      DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
+    end;
+
     Kind := PS2DataKind;
     if Kind = 2 then
     begin
@@ -960,6 +980,10 @@ begin
   MouseInit(con.Width,con.Height);
 
   IdtInit(@OnCpuException);
+
+  PicInit;
+  PitInit(TIMER_HZ);
+  sti;
 
   ConsoleWriteln('====================================================');
   ConsoleWriteln(' Pure Delphi 64-bit OS Kernel - Fast Double Buffer');

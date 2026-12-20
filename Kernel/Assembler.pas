@@ -8,6 +8,7 @@ procedure err_halt;
 procedure loop;
 procedure halt_exc;
 procedure pause;
+procedure sti;
 function InPortByte(Port: Word): Byte;
 procedure OutPortByte(Port:Word; Value: Byte);
 function GetCS: Word;
@@ -16,10 +17,11 @@ procedure Isr0_DivideError;
 procedure Isr13_GeneralProtection;
 procedure Isr14_PageFault;
 procedure IsrDefault;
+procedure Irq0Stub;
 
 implementation
 
-uses Idt;
+uses Idt, Timer;
 
 procedure forever;
 asm
@@ -70,6 +72,7 @@ end;
 
 procedure OutPortByte(Port: Word; Value: Byte);
 asm
+  .NOFRAME
   mov al, dl
   mov dx, cx
   out dx, al
@@ -150,6 +153,39 @@ asm
 @spin:
   hlt
   jmp @spin
+end;
+
+procedure sti;
+asm
+  sti
+end;
+
+// Timer ユニットを uses に追加するか、外部手続きとして呼び出し
+procedure Irq0Stub;
+asm
+  .NOFRAME
+  // 割り込み突入時はエラーコードなしのため RSP mod 16 = 8
+  // 7個 push（56バイト）で RSP mod 16 = 0（16バイト境界）になる
+  push rax
+  push rcx
+  push rdx
+  push r8
+  push r9
+  push r10
+  push r11
+
+  sub  rsp, 32       // Win64 ABI シャドウスペース
+  call TimerOnTick
+  add  rsp, 32
+
+  pop  r11
+  pop  r10
+  pop  r9
+  pop  r8
+  pop  rdx
+  pop  rcx
+  pop  rax
+  iretq
 end;
 
 end.

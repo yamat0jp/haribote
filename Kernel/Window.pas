@@ -89,6 +89,9 @@ type
     PressedWinIndex: Integer;
     PressedBtnIndex: Integer;
 
+    // TWindowManager ÉåÉRÅ[ÉhÇ…í«â¡
+    ClockText: PAnsiChar;
+
     procedure Clear;
     function Add(const AWin: TWindow): Integer;
     procedure BringToFront(Index: Integer);
@@ -405,6 +408,7 @@ var
   BarY, I, BtnX, BtnW: Integer;
   BtnColor: Cardinal;
   IsActive: Boolean;
+  ClockX: integer;
 begin
   BarY := Canvas.Height - TASKBAR_HEIGHT;
 
@@ -415,6 +419,14 @@ begin
   Canvas.FillRect(6, BarY + 4, 52, TASKBAR_HEIGHT - 8, $00B91C1C);
   Canvas.DrawRectBorder(6, BarY + 4, 52, TASKBAR_HEIGHT - 8, $00FFFFFF);
   Canvas.DrawText(16, BarY + 10, PAnsiChar('+'), $00FFFFFF, $00B91C1C);
+
+  if ClockText <> nil then
+  begin
+    ClockX := Canvas.Width - 78;
+    Canvas.FillRect(ClockX - 4, BarY + 4, 76, TASKBAR_HEIGHT - 8, $000F172A);
+    Canvas.DrawRectBorder(ClockX - 4, BarY + 4, 76, TASKBAR_HEIGHT - 8, $0064748B);
+    Canvas.DrawText(ClockX, BarY + 10, ClockText, $00FFFFFF, $000F172A);
+  end;
 
   BtnW := 120;
   for I := 0 to Count - 1 do
