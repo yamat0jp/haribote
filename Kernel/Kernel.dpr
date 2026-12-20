@@ -158,7 +158,7 @@ var
   GuiCanvas: TCanvas;
   WinMgr: TWindowManager;
 
-function PP(const str: string): PAnsiChar;
+function PP(const str: string): PAnsiChar; inline;
 var
   data: AnsiString;
 begin
@@ -944,6 +944,8 @@ begin
 end;
 
 procedure KernelMain(BootInfo: PBootInfo); stdcall;
+var
+  I: integer;
 begin
   cli;
 
@@ -978,7 +980,7 @@ begin
   ConsoleWriteln('');
 
   // 以前は重かった150行スクロールを一気に描画
-  for var I := 1 to 150 do
+  for I := 1 to 150 do
   begin
     ConsoleWrite('Fast BackBuffer scroll log line #');
     ConsoleWriteDec(I);
