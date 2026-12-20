@@ -154,7 +154,8 @@ var
   PrevMouseX: Integer = -1;
   PrevMouseY: Integer = -1;
 
-  MainWin: TWindow;
+  GuiCanvas: TCanvas;
+  WinMgr: TWindowManager;
 
 function MakeColor(PixelFormat: Cardinal; R, G, B: Byte): Cardinal;
 begin
@@ -548,35 +549,52 @@ end;
 
 procedure RunGuiDemo;
 var
-  s: AnsiString;
+  bool: Boolean;
+  W: TWindow;
   Kind: Byte;
   Ch: AnsiChar;
   MState: TMouseState;
   PrevButtons: Byte;
   NeedRedraw: Boolean;
   DesktopColor: Cardinal;
+  function PP(const str: string): PAnsiChar; inline;
+  var
+    data: AnsiString;
+  begin
+    data:=str;
+    result:=PAnsiChar(data);
+  end;
   procedure pause;
   asm
     pause
   end;
 begin
-  GuiInit(Con.BackBuf, Con.Width, Con.Height, Con.Stride, @DrawCharPx);
+  GuiCanvas.Init(Con.BackBuf, Con.Width, Con.Height, Con.Stride, @DrawCharPx);
+  WinMgr.Clear;
 
   DesktopColor := MakeColor(Con.PixelFormat, 20, 60, 100);
 
-  s:='DelphiOS Window';
-  MainWin.X := 160;
-  MainWin.Y := 120;
-  MainWin.W := 360;
-  MainWin.H := 180;
-  MainWin.Title := PAnsiChar(s);
-  MainWin.TitleHeight := 22;
-  MainWin.BodyColor := MakeColor(Con.PixelFormat, 235, 238, 242);
-  MainWin.TitleColor := MakeColor(Con.PixelFormat, 30, 90, 160);
-  MainWin.BorderColor := MakeColor(Con.PixelFormat, 255, 255, 255);
-  MainWin.TextColor := MakeColor(Con.PixelFormat, 20, 20, 20);
-  MainWin.Visible := True;
-  MainWin.Dragging := False;
+  W.Id := 0;
+  W.X := 80;  W.Y := 60;  W.W := 320; W.H := 160;
+  W.Title := PP('Window 1');
+  W.Line1 := PP('DelphiOS OOP-Style GUI');
+  W.Line2 := PP('Click to bring to front.');
+  W.TitleHeight := 22;
+  W.BodyColor := MakeColor(Con.PixelFormat, 235, 238, 242);
+  W.ActiveTitleColor := MakeColor(Con.PixelFormat, 30, 90, 160);
+  W.InactiveTitleColor := MakeColor(Con.PixelFormat, 90, 105, 120);
+  W.BorderColor := MakeColor(Con.PixelFormat, 255, 255, 255);
+  W.TextColor := MakeColor(Con.PixelFormat, 20, 20, 20);
+  W.Visible := True;
+  WinMgr.Add(W);
+
+  W.Id := 1;
+  W.X := 220; W.Y := 140;
+  W.Title := PP('Window 2');
+  W.Line1 := PP('Drag title bar to move.');
+  W.Line2 := PP('Click [X] to hide window.');
+  W.ActiveTitleColor := MakeColor(Con.PixelFormat, 20, 120, 90);
+  WinMgr.Add(W);
 
   PrevButtons := 0;
   MState.X := Con.Width div 2;
@@ -587,27 +605,28 @@ begin
   PrevMouseY := -1;
 
   // 初回描画
-  FillRect(0, 0, Con.Width, Con.Height, DesktopColor);
-  DrawWindow(MainWin);
+  WinMgr.DrawAll(GuiCanvas,DeskTopColor);
   ConsoleFlush;
   DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
 
-  while MainWin.Visible do
+  while W.Visible do
   begin
     Kind := PS2DataKind;
     if Kind = 2 then
     begin
       if MousePoll(MState) then
       begin
-        NeedRedraw := UpdateWindowMouse(MainWin, MState.X, MState.Y, MState.Buttons, PrevButtons);
+        NeedRedraw := WinMgr.UpdateMouse(GuiCanvas, MState.X, MState.Y, MState.Buttons, PrevButtons, bool);
         PrevButtons := MState.Buttons;
+
+        if bool then
+          Exit;
 
         if NeedRedraw then
         begin
-          FillRect(0, 0, Con.Width, Con.Height, DesktopColor);
-          DrawWindow(MainWin);
           PrevMouseX := -1; // 画面全体を描き直した直後は古い位置の復元をスキップ
           PrevMouseY := -1;
+          WinMgr.DrawAll(GuiCanvas,DesktopColor);
           ConsoleFlush;
         end;
 
@@ -803,7 +822,7 @@ begin
     ConsoleFlush;
     forever;
   end
-  else if StrEqual(@CmdBuf[0], 'gui') then
+  else if StrEqual(@CmdBuf[0], PP('gui')) then
     RunGuiDemo
   else
   begin
