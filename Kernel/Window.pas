@@ -7,8 +7,8 @@ type
   TButtonClickProc = procedure(WinId, BtnId: Integer);
 
 const
-  MAX_WINDOWS    = 2;// 8;
-  MAX_BUTTONS    = 1;//6;
+  MAX_WINDOWS    = 8;
+  MAX_BUTTONS    = 6;
   TASKBAR_HEIGHT = 28;
 
 type
@@ -422,9 +422,9 @@ begin
 
   if ClockText <> nil then
   begin
-    ClockX := Canvas.Width - 78;
-    Canvas.FillRect(ClockX - 4, BarY + 4, 76, TASKBAR_HEIGHT - 8, $000F172A);
-    Canvas.DrawRectBorder(ClockX - 4, BarY + 4, 76, TASKBAR_HEIGHT - 8, $0064748B);
+    ClockX := Canvas.Width - 166;
+    Canvas.FillRect(ClockX - 4, BarY + 4, 162, TASKBAR_HEIGHT - 8, $000F172A);
+    Canvas.DrawRectBorder(ClockX - 4, BarY + 4, 162, TASKBAR_HEIGHT - 8, $0064748B);
     Canvas.DrawText(ClockX, BarY + 10, ClockText, $00FFFFFF, $000F172A);
   end;
 

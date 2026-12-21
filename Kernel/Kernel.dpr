@@ -9,7 +9,9 @@ uses
   Mouse in 'Mouse.pas',
   Window in 'Window.pas',
   Assembler in 'Assembler.pas',
-  Timer in 'Timer.pas';
+  Timer in 'Timer.pas',
+  Rtc in 'Rtc.pas',
+  RamFs in 'RamFs.pas';
 
 type
   PBootInfo = ^TBootInfo;
@@ -148,6 +150,11 @@ const
     ($70, $18, $18, $0E, $18, $18, $70, $00), // 0x7D '}'
     ($76, $DC, $00, $00, $00, $00, $00, $00)  // 0x7E '~'
   );
+
+  WIN_ID_FILER    = 2;
+  BTN_ID_REFRESH  = 99;
+  BTN_ID_FILEBASE = 100;
+  MAX_FILER_BTNS  = 4; // TWindow のボタン配列上限に合わせて調整
 
 var
   Con: TConsole;
@@ -557,6 +564,8 @@ begin
   end;
 end;
 
+procedure PopulateFilerWindow(var W: TWindow); forward;
+
 procedure OnWindowButtonClick(WinId, BtnId: Integer);
 var
   I: Integer;
@@ -583,10 +592,78 @@ begin
       end;
 
     3: // 「Reboot」ボタン: システム再起動
+      SystemReboot;
+    BTN_ID_REFRESH:
       begin
-        SystemReboot;
+        for I := 0 to WinMgr.Count - 1 do
+          if WinMgr.Wins[I].Id = WinId then
+          begin
+            PopulateFilerWindow(WinMgr.Wins[I]);
+            Break;
+          end;
+      end;
+    else
+      if (WinId = WIN_ID_FILER) and (BtnId >= BTN_ID_FILEBASE) then
+      begin
+        var SlotIdx := BtnId - BTN_ID_FILEBASE;
+        if (FS.Files <> nil) and (SlotIdx >= 0) and (SlotIdx < MAX_FILES) and FS.Files^[SlotIdx].Used then
+        begin
+          var FileSize: Cardinal;
+          var ContentPtr := FS.ReadPtr(@FS.Files^[SlotIdx].Name[0], FileSize);
+          for I := 0 to WinMgr.Count - 1 do
+            if WinMgr.Wins[I].Id = WinId then
+            begin
+              WinMgr.Wins[I].Line1 := @FS.Files^[SlotIdx].Name[0];
+              if ContentPtr <> nil then
+                WinMgr.Wins[I].Line2 := ContentPtr
+              else
+                WinMgr.Wins[I].Line2 := PP('(empty)');
+              Break;
+            end;
+        end;
       end;
   end;
+end;
+
+procedure PopulateFilerWindow(var W: TWindow);
+var
+  I, Shown: Integer;
+begin
+  W.ClearButtons;
+  W.AddButton(BTN_ID_REFRESH, 16, 122, 88, 26, PP('Refresh'), @OnWindowButtonClick);
+
+  if FS.Files = nil then
+  begin
+    W.Line1 := PP('RamFS not initialized.');
+    W.Line2 := PP('');
+    Exit;
+  end;
+
+  Shown := 0;
+  for I := 0 to MAX_FILES - 1 do
+  begin
+    if FS.Files^[I].Used then
+    begin
+      W.AddButton(
+        BTN_ID_FILEBASE + I,
+        16,
+        32 + Shown * 22,
+        140,
+        20,
+        @FS.Files^[I].Name[0],
+        @OnWindowButtonClick
+      );
+      Inc(Shown);
+      if Shown >= MAX_FILER_BTNS then
+        Break;
+    end;
+  end;
+
+  if Shown = 0 then
+    W.Line1 := PP('(No files)')
+  else
+    W.Line1 := PP('Click a file button.');
+  W.Line2 := PP('');
 end;
 
 procedure RunGuiDemo;
@@ -599,8 +676,9 @@ var
   PrevButtons: Byte;
   NeedRedraw: Boolean;
   DesktopColor: Cardinal;
-  UptimeBuf: array[0..8] of AnsiChar;
   LastSec, CurSec: UInt64;
+  DT: TRtcDateTime;
+  ClockBuf: array[0..19] of AnsiChar;
 begin
   GuiCanvas.Init(Con.BackBuf, Con.Width, Con.Height, Con.Stride, @DrawCharPx);
   WinMgr.Clear;
@@ -634,15 +712,25 @@ begin
   W.ClearButtons;
   WinMgr.Add(W);
 
+  W.Id := WIN_ID_FILER;
+  W.X := 320; W.Y := 90; W.W := 360; W.H := 200;
+  W.Title := PAnsiChar(AnsiString('RamFS Filer'));
+  W.ActiveTitleColor := MakeColor(Con.PixelFormat, 140, 80, 20);
+  W.Visible := True;
+  PopulateFilerWindow(W);
+  WinMgr.Add(W);
+
+
   PrevButtons := 0;
   MState.X := Con.Width div 2;
   MState.Y := Con.Height div 2;
   MState.Buttons := 0;
 
-  // 初期表示
   LastSec := UptimeSeconds;
-  FormatUptime(@UptimeBuf[0]);
-  WinMgr.ClockText := @UptimeBuf[0];
+  RtcRead(DT);
+  RtcFormatDateTime(DT, @ClockBuf[0]);
+  WinMgr.ClockText := @ClockBuf[0];
+
 
   PrevMouseX := -1;
   PrevMouseY := -1;
@@ -658,8 +746,10 @@ begin
     if CurSec <> LastSec then
     begin
       LastSec := CurSec;
-      FormatUptime(@UptimeBuf[0]);
-      WinMgr.ClockText := @UptimeBuf[0];
+      RtcRead(DT);
+      RtcUtcToJst(DT);
+      RtcFormatDateTime(DT, @ClockBuf[0]);
+      WinMgr.ClockText := @ClockBuf[0];
       PrevMouseX := -1;
       PrevMouseY := -1;
       WinMgr.DrawAll(GuiCanvas, DesktopColor);
@@ -879,6 +969,62 @@ begin
     ConsoleFlush;
     forever;
   end
+  else if StrEqual(@CmdBuf[0], PP('ls')) then
+  begin
+    if FS.Files <> nil then
+      for var I := 0 to MAX_FILES - 1 do
+        if FS.Files^[I].Used then
+        begin
+          ConsoleWriteSafe(@FS.Files^[I].Name[0], MAX_NAME_LEN);
+          ConsoleWrite('  ');
+          ConsoleWriteDec(FS.Files^[I].Size);
+          ConsoleWriteln(' bytes');
+        end;
+  end
+  else if StrStartsWith(@CmdBuf[0], PP('cat ')) then
+  begin
+    var FileSize: Cardinal;
+    var P := FS.ReadPtr(@CmdBuf[4], FileSize);
+    if P <> nil then
+    begin
+      ConsoleWriteSafe(P, Integer(FileSize));
+      ConsoleNewLine;
+    end
+    else
+      ConsoleWriteln('File not found.');
+  end
+  else if StrStartsWith(@CmdBuf[0], PP('rm ')) then
+  begin
+    if FS.Delete(@CmdBuf[3]) then
+      ConsoleWriteln('Deleted.')
+    else
+      ConsoleWriteln('File not found.');
+  end
+  else if StrStartsWith(@CmdBuf[0], PP('write ')) then
+  begin
+    var NamePtr, TextPtr: PAnsiChar;
+    NamePtr := @CmdBuf[6]; // 'write ' (6文字) の直後がファイル名先頭
+
+    // ファイル名の後ろの最初のスペースを探す
+    var I := 6;
+    while (CmdBuf[I] <> #0) and (CmdBuf[I] <> ' ') do
+      Inc(I);
+
+    if CmdBuf[I] = ' ' then
+    begin
+      CmdBuf[I] := #0; // ファイル名を NULL 終端で区切る
+      TextPtr := @CmdBuf[I + 1];
+    end
+    else
+      TextPtr := PP(''); // テキスト省略時は空ファイル
+
+    if NamePtr^ = #0 then
+      ConsoleWriteln('Usage: write <filename> <text>')
+    else if FS.WriteText(NamePtr, TextPtr) then
+      ConsoleWriteln('Saved.')
+    else
+      ConsoleWriteln('Failed to write file (FS full or not init).');
+  end
   else if StrEqual(@CmdBuf[0], PP('gui')) then
     RunGuiDemo
   else
@@ -978,6 +1124,10 @@ begin
   // 2. RAMバックバッファ付きコンソールを初期化
   ConsoleInit(BootInfo, 255, 255, 255, 15, 50, 85);
   MouseInit(con.Width,con.Height);
+
+  FS.Init;
+  FS.WriteText(PP('readme.txt'), PP('Welcome to DelphiOS RamFS!'));
+  FS.WriteText(PP('hello.txt'),  PP('Hello from bare-metal Delphi.'));
 
   IdtInit(@OnCpuException);
 

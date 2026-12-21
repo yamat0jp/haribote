@@ -116,6 +116,8 @@ $(PostBuildEvent)]]></PostBuildEvent>
         <DCCReference Include="Window.pas"/>
         <DCCReference Include="Assembler.pas"/>
         <DCCReference Include="Timer.pas"/>
+        <DCCReference Include="Rtc.pas"/>
+        <DCCReference Include="RamFs.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
