@@ -152,9 +152,13 @@ const
   );
 
   WIN_ID_FILER    = 2;
+  BTN_ID_DELETE   = 98;
   BTN_ID_REFRESH  = 99;
   BTN_ID_FILEBASE = 100;
-  MAX_FILER_BTNS  = 4; // TWindow のボタン配列上限に合わせて調整
+  MAX_FILER_BTNS  = 4; // Delete 分で固定ボタンが2個になるため、MAX_BUTTONS の上限に注意
+
+var
+  SelectedFileSlot: Integer = -1;
 
 var
   Con: TConsole;
@@ -582,23 +586,46 @@ begin
       end;
 
     2: // 「Close」ボタン: そのウィンドウを非表示にする
-      begin
-        for I := 0 to WinMgr.Count - 1 do
-          if WinMgr.Wins[I].Id = WinId then
-          begin
-            WinMgr.Wins[I].Visible := False;
-            Break;
-          end;
+      for I := 0 to WinMgr.Count - 1 do
+        if WinMgr.Wins[I].Id = WinId then
+        begin
+          WinMgr.Wins[I].Visible := False;
+          Break;
       end;
 
     3: // 「Reboot」ボタン: システム再起動
       SystemReboot;
     BTN_ID_REFRESH:
       begin
+        SelectedFileSlot := -1;
         for I := 0 to WinMgr.Count - 1 do
           if WinMgr.Wins[I].Id = WinId then
           begin
             PopulateFilerWindow(WinMgr.Wins[I]);
+            Break;
+          end;
+      end;
+    BTN_ID_DELETE:
+      begin
+        for I := 0 to WinMgr.Count - 1 do
+          if WinMgr.Wins[I].Id = WinId then
+          begin
+            if (FS.Files <> nil) and
+               (SelectedFileSlot >= 0) and (SelectedFileSlot < MAX_FILES) and
+               FS.Files^[SelectedFileSlot].Used then
+            begin
+              if FS.Delete(@FS.Files^[SelectedFileSlot].Name[0]) then
+              begin
+                SelectedFileSlot := -1;
+                PopulateFilerWindow(WinMgr.Wins[I]);
+                WinMgr.Wins[I].Line1 := PP('File deleted.');
+                WinMgr.Wins[I].Line2 := PP('');
+              end
+              else
+                WinMgr.Wins[I].Line2 := PP('Delete failed.');
+            end
+            else
+              WinMgr.Wins[I].Line1 := PP('Select a file first.');
             Break;
           end;
       end;
@@ -610,6 +637,7 @@ begin
         begin
           var FileSize: Cardinal;
           var ContentPtr := FS.ReadPtr(@FS.Files^[SlotIdx].Name[0], FileSize);
+          SelectedFileSlot:=SlotIdx;
           for I := 0 to WinMgr.Count - 1 do
             if WinMgr.Wins[I].Id = WinId then
             begin
@@ -631,6 +659,7 @@ var
 begin
   W.ClearButtons;
   W.AddButton(BTN_ID_REFRESH, 16, 122, 88, 26, PP('Refresh'), @OnWindowButtonClick);
+  W.AddButton(BTN_ID_DELETE,  112, 122, 88, 26, PP('Delete'),  @OnWindowButtonClick);
 
   if FS.Files = nil then
   begin
@@ -714,9 +743,10 @@ begin
 
   W.Id := WIN_ID_FILER;
   W.X := 320; W.Y := 90; W.W := 360; W.H := 200;
-  W.Title := PAnsiChar(AnsiString('RamFS Filer'));
+  W.Title := PP('RamFS Filer');
   W.ActiveTitleColor := MakeColor(Con.PixelFormat, 140, 80, 20);
   W.Visible := True;
+  SelectedFileSlot:=-1;
   PopulateFilerWindow(W);
   WinMgr.Add(W);
 
