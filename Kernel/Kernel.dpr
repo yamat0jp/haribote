@@ -88,7 +88,7 @@ const
 var
   SelectedFileSlot: Integer = -1;
   EditorFileSlot: Integer = -1;
-  EditorBuf: array[0..MAX_FILE_SIZE - 1] of AnsiChar;
+  EditorBuf: array[0..PAGE_SIZE - 1] of AnsiChar;
   EditorLen: Integer = 0;
 
   CmdBuf: array [0..127] of AnsiChar;
@@ -198,7 +198,7 @@ begin
   if ContentPtr <> nil then
   begin
     I := 0;
-    while (I < FileSize) and (I < MAX_FILE_SIZE - 1) do
+    while (I < FileSize) and (I < PAGE_SIZE - 1) do
     begin
       EditorBuf[I] := ContentPtr[I];
       Inc(I);
@@ -262,10 +262,10 @@ begin
                 WinMgr.Wins[I].Line2 := @S_EMPTY[0];
               end
               else
-                WinMgr.Wins[I].Line2 := S_DELETE_FAILED;
+                WinMgr.Wins[I].Line2 := @S_DELETE_FAILED[0];
             end
             else
-              WinMgr.Wins[I].Line1 := S_SELECT_FILE_FIRST;
+              WinMgr.Wins[I].Line1 := @S_SELECT_FILE_FIRST[0];
             Break;
           end;
       end;
@@ -275,7 +275,7 @@ begin
         if (WinId = WIN_ID_VIEWER) and (FS.Files <> nil) and
            (EditorFileSlot >= 0) and (EditorFileSlot < MAX_FILES) and
            FS.Files^[EditorFileSlot].Used and
-           (EditorLen >= 0) and (EditorLen < MAX_FILE_SIZE) then
+           (EditorLen >= 0) and (EditorLen < PAGE_SIZE) then
         begin
           EditorBuf[EditorLen] := #0;
           if FS.WriteText(@FS.Files^[EditorFileSlot].Name[0], @EditorBuf[0]) then
@@ -304,7 +304,7 @@ begin
             if WinMgr.Wins[I].Id = WIN_ID_FILER then
             begin
               WinMgr.Wins[I].Line1 := @FS.Files^[SlotIdx].Name[0];
-              WinMgr.Wins[I].Line2 := S_EDITING_IN_VIEWER;
+              WinMgr.Wins[I].Line2 := @S_EDITING_IN_VIEWER[0];
             end
             else if WinMgr.Wins[I].Id = WIN_ID_VIEWER then
             begin
@@ -328,8 +328,8 @@ begin
 
   if FS.Files = nil then
   begin
-    W.Line1 := S_RAMFS_NOT_INIT;
-    W.Line2 := S_EMPTY;
+    W.Line1 := @S_RAMFS_NOT_INIT[0];
+    W.Line2 := @S_EMPTY[0];
     Exit;
   end;
 
@@ -354,10 +354,10 @@ begin
   end;
 
   if Shown = 0 then
-    W.Line1 := S_NO_FILES
+    W.Line1 := @S_NO_FILES[0]
   else
-    W.Line1 := S_CLICK_FILE_BTN;
-  W.Line2 := S_EMPTY;
+    W.Line1 := @S_CLICK_FILE_BTN[0];
+  W.Line2 := @S_EMPTY[0];
 end;
 
 procedure RunGuiDemo;
@@ -387,9 +387,9 @@ begin
 
   W.Id := 0;
   W.X := 80;  W.Y := 60;  W.W := 320; W.H := 160;
-  W.Title := S_WIN1_TITLE;
-  W.Line1 := S_WIN1_LINE1;
-  W.Line2 := S_WIN1_LINE2;
+  W.Title := @S_WIN1_TITLE[0];
+  W.Line1 := @S_WIN1_LINE1[0];
+  W.Line2 := @S_WIN1_LINE2[0];
   W.TitleHeight := 22;
   W.BodyColor := MakeColor(Con.PixelFormat, 235, 238, 242);
   W.ActiveTitleColor := MakeColor(Con.PixelFormat, 30, 90, 160);
@@ -407,9 +407,9 @@ begin
 
   W.Id := 1;
   W.X := 220; W.Y := 140;
-  W.Title := S_WIN2_TITLE;
-  W.Line1 := S_WIN2_LINE1;
-  W.Line2 := S_WIN2_LINE2;
+  W.Title := @S_WIN2_TITLE[0];
+  W.Line1 := @S_WIN2_LINE1[0];
+  W.Line2 := @S_WIN2_LINE2[0];
   W.ActiveTitleColor := MakeColor(Con.PixelFormat, 20, 120, 90);
   W.ClearButtons;
   W.TextBody := nil;
@@ -418,7 +418,7 @@ begin
 
   W.Id := WIN_ID_FILER;
   W.X := 320; W.Y := 90; W.W := 360; W.H := 200;
-  W.Title := S_FILER_TITLE;
+  W.Title := @S_FILER_TITLE[0];
   W.ActiveTitleColor := MakeColor(Con.PixelFormat, 140, 80, 20);
   W.Visible := True;
   W.TextBody := nil;
@@ -430,7 +430,7 @@ begin
   // 簡易メモ帳（旧 Text Viewer）
   W.Id := WIN_ID_VIEWER;
   W.X := 160; W.Y := 110; W.W := 420; W.H := 260;
-  W.Title := S_NOTEPAD_TITLE;
+  W.Title := @S_NOTEPAD_TITLE[0];
   W.Line1 := nil;
   W.Line2 := nil;
   W.TextBody := @EditorBuf[0];
@@ -453,16 +453,13 @@ begin
   WinMgr.ClockText := @ClockBuf[0];
 
   LastCaretBlink := TimerTicks div 50;
-  CaretOn := True;
+  //CaretOn := True;
 
   PrevMouseX := -1;
   PrevMouseY := -1;
 
   // 初回描画
   WinMgr.DrawAll(GuiCanvas, DesktopColor);
-  // 1文字だけ赤い背景に白文字で直接描く
-GuiCanvas.DrawCharPx(10, 10, 'A', $00FFFFFF, $00FF0000);
-GuiCanvas.DrawCharPx(20, 10, 'H', $00FFFFFF, $0000FF00);
   Con.Flush;
   DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
 
@@ -544,7 +541,7 @@ GuiCanvas.DrawCharPx(20, 10, 'H', $00FFFFFF, $0000FF00);
         end
         else if (Ch = #10) or (Ch = #13) then // Enter で改行
         begin
-          if EditorLen < MAX_FILE_SIZE - 1 then
+          if EditorLen < PAGE_SIZE - 1 then
           begin
             EditorBuf[EditorLen] := #10;
             Inc(EditorLen);
@@ -554,7 +551,7 @@ GuiCanvas.DrawCharPx(20, 10, 'H', $00FFFFFF, $0000FF00);
         end
         else if (Ch >= ' ') and (Ch <= '~') then // 印字可能ASCII文字
         begin
-          if EditorLen < MAX_FILE_SIZE - 1 then
+          if EditorLen < MAX_FILES - 1 then
           begin
             EditorBuf[EditorLen] := Ch;
             Inc(EditorLen);
@@ -567,7 +564,7 @@ GuiCanvas.DrawCharPx(20, 10, 'H', $00FFFFFF, $0000FF00);
         begin
           // キー入力直後はキャレットを表示状態にリセットして全体再描画
           LastCaretBlink := TimerTicks div 50;
-          CaretOn := True;
+          //CaretOn := True;
           for I := 0 to WinMgr.Count - 1 do
             if WinMgr.Wins[I].Id = WIN_ID_VIEWER then
             begin

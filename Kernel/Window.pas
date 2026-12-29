@@ -129,9 +129,6 @@ end;
 { === TCanvas === }
 
 procedure TCanvas.Init(ABackBuf: PCardinal; AWidth, AHeight, AStride: Integer);
-var
-  NeededPages: UInt64;
-  BufferBytes: UInt64;
 begin
   Width := AWidth;
   Height := AHeight;
