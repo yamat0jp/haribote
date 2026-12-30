@@ -71,19 +71,45 @@ const
   S_FILE_HELLO:     array[0..9]  of AnsiChar = 'hello.txt'#0;
   S_CONTENT_HELLO:  array[0..29] of AnsiChar = 'Hello from bare-metal Delphi.'#0;
 
-
   // ミニシェルコマンド・ラベル
-  S_CMD_HELP:  array[0..4] of AnsiChar = 'help'#0;
-  S_CMD_MEM:   array[0..3] of AnsiChar = 'mem'#0;
-  S_CMD_CLEAR: array[0..5] of AnsiChar = 'clear'#0;
-  S_CMD_ECHO:  array[0..5] of AnsiChar = 'echo '#0;
-  S_CMD_LS:    array[0..2] of AnsiChar = 'ls'#0;
-  S_CMD_CAT:   array[0..4] of AnsiChar = 'cat '#0;
-  S_CMD_RM:    array[0..3] of AnsiChar = 'rm '#0;
-  S_CMD_WRITE: array[0..6] of AnsiChar = 'write '#0;
-  S_CMD_GUI:   array[0..3] of AnsiChar = 'gui'#0;
+  S_CMD_HELP:   array[0..4] of AnsiChar = 'help'#0;
+  S_CMD_MEM:    array[0..3] of AnsiChar = 'mem'#0;
+  S_CMD_CLEAR:  array[0..5] of AnsiChar = 'clear'#0;
+  S_CMD_ECHO:   array[0..5] of AnsiChar = 'echo '#0;
+  S_CMD_LS:     array[0..2] of AnsiChar = 'ls'#0;
+  S_CMD_CAT:    array[0..4] of AnsiChar = 'cat '#0;
+  S_CMD_RM:     array[0..3] of AnsiChar = 'rm '#0;
+  S_CMD_WRITE:  array[0..6] of AnsiChar = 'write '#0;
+  S_CMD_GUI:    array[0..3] of AnsiChar = 'gui'#0;
+  S_CMD_DEMO:   array[0..4] of AnsiChar = 'demo'#0;
   S_CMD_REBOOT: array[0..6] of AnsiChar = 'reboot'#0;
-  S_CMD_HALT:  array[0..4] of AnsiChar = 'halt'#0;
+  S_CMD_HALT:   array[0..4] of AnsiChar = 'halt'#0;
+
+  // RunDemo 用文字列定数
+  S_DEMO_START:         array[0..24] of AnsiChar = '=== RamFs Demo Start ==='#0;
+  S_DEMO_END:           array[0..22] of AnsiChar = '=== RamFs Demo End ==='#0;
+  S_DEMO_ERR_INIT:      array[0..20] of AnsiChar = '[ERR] FS.Init failed'#0;
+  S_DEMO_OK_INIT:       array[0..13] of AnsiChar = '[OK]  FS.Init'#0;
+  S_DEMO_ERR_WRITE:     array[0..22] of AnsiChar = '[ERR] WriteText failed'#0;
+  S_DEMO_FILE_TEST:     array[0..13] of AnsiChar = 'demo_test.txt'#0;
+  S_DEMO_TEXT1:         array[0..28] of AnsiChar = 'Hello, Multi-Indirect RamFs!'#0;
+  S_DEMO_TEXT2:         array[0..8]  of AnsiChar = 'Updated!'#0;
+  S_DEMO_OK_READ:       array[0..17] of AnsiChar = '[OK]  Read back: '#0;
+  S_DEMO_OK_OVERWRITE:  array[0..31] of AnsiChar = '[OK]  Overwrite, FreePageCount='#0;
+  S_DEMO_OK_DELETE:     array[0..41] of AnsiChar = '[OK]  Delete & page returned to freelist'#0;
+  S_DEMO_ERR_DELETE:    array[0..32] of AnsiChar = '[ERR] Delete verification failed'#0;
+
+  S_DEMO_FILE_SPARSE:   array[0..10] of AnsiChar = 'sparse.bin'#0;
+  S_DEMO_BOUNDARY_MSG:  array[0..15] of AnsiChar = 'BOUNDARY_TEST_!'#0;
+  S_DEMO_ERR_SPARSE_CR: array[0..30] of AnsiChar = '[ERR] Create sparse.bin failed'#0;
+  S_DEMO_OK_IND2:       array[0..26] of AnsiChar = '[OK]  Indirect2 readback: '#0;
+  S_DEMO_ERR_IND2:      array[0..31] of AnsiChar = '[ERR] Indirect2 readback failed'#0;
+  S_DEMO_OK_ZERO:       array[0..31] of AnsiChar = '[OK]  Sparse gap returned zeros'#0;
+  S_DEMO_ERR_ZERO:      array[0..34] of AnsiChar = '[ERR] Sparse gap was not zero-fill'#0;
+  S_DEMO_ERR_COPY:      array[0..43] of AnsiChar = '[ERR] CopyToFile across boundaries failed'#0;
+  S_DEMO_INFO_ALLOC:    array[0..23] of AnsiChar = '[INFO] AllocatedBytes: '#0;
+  S_DEMO_ARROW:         array[0..4]  of AnsiChar = ' -> '#0;
+  S_DEMO_INFO_FREE:     array[0..22] of AnsiChar = '[INFO] FreePageCount: '#0;
 
 var
   SelectedFileSlot: Integer = -1;
@@ -91,7 +117,7 @@ var
   EditorBuf: array[0..PAGE_SIZE - 1] of AnsiChar;
   EditorLen: Integer = 0;
 
-  CmdBuf: array [0..127] of AnsiChar;
+  CmdBuf: array[0..127] of AnsiChar;
 
   PrevMouseX: Integer = -1;
   PrevMouseY: Integer = -1;
@@ -184,8 +210,7 @@ procedure PopulateFilerWindow(var W: TWindow); forward;
 
 procedure LoadFileToEditor(SlotIdx: Integer);
 var
-  ContentPtr: PAnsiChar;
-  FileSize, I: Cardinal;
+  BytesRead: Cardinal;
 begin
   EditorFileSlot := SlotIdx;
   EditorLen := 0;
@@ -194,17 +219,10 @@ begin
   if (FS.Files = nil) or (SlotIdx < 0) or (SlotIdx >= MAX_FILES) or (not FS.Files^[SlotIdx].Used) then
     Exit;
 
-  ContentPtr := FS.ReadPtr(@FS.Files^[SlotIdx].Name[0], FileSize);
-  if ContentPtr <> nil then
+  if TRamFs.CopyFromFile(FS.Files^[SlotIdx], 0, PByte(@EditorBuf[0]), PAGE_SIZE - 1, BytesRead) then
   begin
-    I := 0;
-    while (I < FileSize) and (I < PAGE_SIZE - 1) do
-    begin
-      EditorBuf[I] := ContentPtr[I];
-      Inc(I);
-    end;
-    EditorBuf[I] := #0;
-    EditorLen := Integer(I);
+    EditorBuf[BytesRead] := #0;
+    EditorLen := Integer(BytesRead);
   end;
 end;
 
@@ -213,7 +231,7 @@ var
   I: Integer;
 begin
   case BtnId of
-    1: // 「Msg」ボタン: クリックしたウィンドウの文言を切り替える
+    1: // 「Click」ボタン: クリックしたウィンドウの文言を切り替える
       begin
         for I := 0 to WinMgr.Count - 1 do
           if WinMgr.Wins[I].Id = WinId then
@@ -256,6 +274,13 @@ begin
             begin
               if FS.Delete(@FS.Files^[SelectedFileSlot].Name[0]) then
               begin
+                if SelectedFileSlot = EditorFileSlot then
+                begin
+                  EditorFileSlot := -1;
+                  EditorLen := 0;
+                  EditorBuf[0] := #0;
+                end;
+
                 SelectedFileSlot := -1;
                 PopulateFilerWindow(WinMgr.Wins[I]);
                 WinMgr.Wins[I].Line1 := @S_FILE_DELETED[0];
@@ -323,8 +348,8 @@ var
   I, Shown: Integer;
 begin
   W.ClearButtons;
-  W.AddButton(BTN_ID_REFRESH, 16, 122, 88, 26, S_BTN_REFRESH, @OnWindowButtonClick);
-  W.AddButton(BTN_ID_DELETE,  112, 122, 88, 26, S_BTN_DELETE, @OnWindowButtonClick);
+  W.AddButton(BTN_ID_REFRESH, 16, 122, 88, 26, @S_BTN_REFRESH[0], @OnWindowButtonClick);
+  W.AddButton(BTN_ID_DELETE,  112, 122, 88, 26, @S_BTN_DELETE[0], @OnWindowButtonClick);
 
   if FS.Files = nil then
   begin
@@ -362,7 +387,7 @@ end;
 
 procedure RunGuiDemo;
 var
-  bool: Boolean;
+  ExitGui: Boolean;
   W: TWindow;
   Kind: Byte;
   Ch: AnsiChar;
@@ -453,8 +478,6 @@ begin
   WinMgr.ClockText := @ClockBuf[0];
 
   LastCaretBlink := TimerTicks div 50;
-  //CaretOn := True;
-
   PrevMouseX := -1;
   PrevMouseY := -1;
 
@@ -462,8 +485,6 @@ begin
   WinMgr.DrawAll(GuiCanvas, DesktopColor);
   Con.Flush;
   DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
-
-
 
   while True do
   begin
@@ -509,11 +530,11 @@ begin
     begin
       if MousePoll(MState) then
       begin
-        if WinMgr.UpdateMouse(GuiCanvas, MState.X, MState.Y, MState.Buttons, PrevButtons, bool) then
+        if WinMgr.UpdateMouse(GuiCanvas, MState.X, MState.Y, MState.Buttons, PrevButtons, ExitGui) then
           NeedFullRedraw := True;
         PrevButtons := MState.Buttons;
 
-        if bool then
+        if ExitGui then
           Exit;
 
         MouseMoved := True;
@@ -551,7 +572,7 @@ begin
         end
         else if (Ch >= ' ') and (Ch <= '~') then // 印字可能ASCII文字
         begin
-          if EditorLen < MAX_FILES - 1 then
+          if EditorLen < PAGE_SIZE - 1 then
           begin
             EditorBuf[EditorLen] := Ch;
             Inc(EditorLen);
@@ -564,7 +585,6 @@ begin
         begin
           // キー入力直後はキャレットを表示状態にリセットして全体再描画
           LastCaretBlink := TimerTicks div 50;
-          //CaretOn := True;
           for I := 0 to WinMgr.Count - 1 do
             if WinMgr.Wins[I].Id = WIN_ID_VIEWER then
             begin
@@ -597,7 +617,7 @@ begin
         PrevMouseX := -1;
         PrevMouseY := -1;
         WinMgr.DrawClock(GuiCanvas, RX, RY, RW, RH);
-        Con.FlushRect(RX,RY,RW,RH);
+        Con.FlushRect(RX, RY, RW, RH);
         DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
       end;
 
@@ -620,13 +640,12 @@ begin
           PrevMouseX := -1;
           PrevMouseY := -1;
 
-          // メモ帳ウィンドウだけ描き直して部分転送（2x8方式なら FillRect + FlushRect(CaretX, CaretY, 2, 8)）
           WinMgr.Wins[ViewerIdx].Draw(GuiCanvas, True);
           Con.FlushRect(
             WinMgr.Wins[ViewerIdx].X,
             WinMgr.Wins[ViewerIdx].Y,
-            WinMgr.Wins[ViewerIdx].W+4,
-            WinMgr.Wins[ViewerIdx].H+4
+            WinMgr.Wins[ViewerIdx].W + 4,
+            WinMgr.Wins[ViewerIdx].H + 4
           );
           DrawMouseCursor(MState.X, MState.Y, MState.Buttons);
         end;
@@ -766,24 +785,186 @@ begin
   Result := True;
 end;
 
+procedure RunDemo;
+var
+  Idx, I: Integer;
+  BytesRead: Cardinal;
+  FreeBefore, FreeAfter: Cardinal;
+  AllocBefore, AllocAfter: UInt64;
+  Ok: Boolean;
+  Buf: array[0..4095] of AnsiChar;
+  ReadBack: array[0..15] of AnsiChar;
+begin
+  Con.Writeln(@S_DEMO_START[0]);
+
+  // 0. 未初期化の場合のみ初期化（既存ファイルを保護）
+  if FS.Files = nil then
+  begin
+    if not FS.Init then
+    begin
+      Con.Writeln(@S_DEMO_ERR_INIT[0]);
+      Con.Flush;
+      Exit;
+    end;
+    Con.Writeln(@S_DEMO_OK_INIT[0]);
+  end;
+
+  // 1. Direct 領域への書き込みと読み込み
+  if not FS.WriteText(@S_DEMO_FILE_TEST[0], @S_DEMO_TEXT1[0]) then
+  begin
+    Con.Writeln(@S_DEMO_ERR_WRITE[0]);
+    Con.Flush;
+    Exit;
+  end;
+
+  Idx := FS.Find(@S_DEMO_FILE_TEST[0]);
+  if Idx >= 0 then
+  begin
+    if TRamFs.CopyFromFile(FS.Files^[Idx], 0, PByte(@Buf[0]), SizeOf(Buf) - 1, BytesRead) then
+    begin
+      Buf[BytesRead] := #0;
+      Con.Write(@S_DEMO_OK_READ[0]);
+      Con.Writeln(@Buf[0]);
+    end;
+  end;
+
+  // 2. 上書き（旧ページをフリーリストへ返却）
+  if FS.WriteText(@S_DEMO_FILE_TEST[0], @S_DEMO_TEXT2[0]) then
+  begin
+    Con.Write(@S_DEMO_OK_OVERWRITE[0]);
+    Con.WriteDec(TRamFs.FreePageCount);
+    Con.NewLine;
+  end;
+
+  // 3. 削除（FreePageCount の増加を確認）
+  FreeBefore := TRamFs.FreePageCount;
+  FS.Delete(@S_DEMO_FILE_TEST[0]);
+  FreeAfter := TRamFs.FreePageCount;
+
+  if (FS.Find(@S_DEMO_FILE_TEST[0]) < 0) and (FreeAfter > FreeBefore) then
+    Con.Writeln(@S_DEMO_OK_DELETE[0])
+  else
+    Con.Writeln(@S_DEMO_ERR_DELETE[0]);
+
+  // 4. 多段インダイレクト境界テスト（スパース書き込みで省メモリ検証）
+  AllocBefore := FS.AllocatedBytes;
+
+  if not FS.WriteText(@S_DEMO_FILE_SPARSE[0], @S_EMPTY[0]) then
+  begin
+    Con.Writeln(@S_DEMO_ERR_SPARSE_CR[0]);
+    Con.Flush;
+    Exit;
+  end;
+
+  Idx := FS.Find(@S_DEMO_FILE_SPARSE[0]);
+  if Idx >= 0 then
+  begin
+    // Direct 先頭 (0)
+    Ok := FS.CopyToFile(FS.Files^[Idx], 0, PByte(@S_DEMO_BOUNDARY_MSG[0]), 15);
+
+    // Indirect1 先頭 (48KB)
+    if Ok then
+      Ok := FS.CopyToFile(
+        FS.Files^[Idx],
+        UInt64(DIRECT_PAGES) * PAGE_SIZE,
+        PByte(@S_DEMO_BOUNDARY_MSG[0]),
+        15
+      );
+
+    // Indirect2 先頭 (48KB + 2MB)
+    if Ok then
+      Ok := FS.CopyToFile(
+        FS.Files^[Idx],
+        (UInt64(DIRECT_PAGES) + INDIRECT1_CAP) * PAGE_SIZE,
+        PByte(@S_DEMO_BOUNDARY_MSG[0]),
+        15
+      );
+
+    if Ok then
+    begin
+      // Indirect2 の読み戻し確認
+      for I := 0 to 15 do
+        ReadBack[I] := #0;
+
+      if TRamFs.CopyFromFile(
+        FS.Files^[Idx],
+        (UInt64(DIRECT_PAGES) + INDIRECT1_CAP) * PAGE_SIZE,
+        PByte(@ReadBack[0]),
+        15,
+        BytesRead
+      ) and (BytesRead = 15) then
+      begin
+        ReadBack[15] := #0;
+        Con.Write(@S_DEMO_OK_IND2[0]);
+        Con.Writeln(@ReadBack[0]);
+      end
+      else
+        Con.Writeln(@S_DEMO_ERR_IND2[0]);
+
+      // 未書き込みのスパース領域（4KB地点）がゼロ埋めされて返るか確認
+      for I := 0 to 15 do
+        Buf[I] := AnsiChar($FF);
+
+      if TRamFs.CopyFromFile(FS.Files^[Idx], 4096, PByte(@Buf[0]), 16, BytesRead) then
+      begin
+        Ok := True;
+        for I := 0 to 15 do
+          if Buf[I] <> #0 then
+            Ok := False;
+
+        if Ok then
+          Con.Writeln(@S_DEMO_OK_ZERO[0])
+        else
+          Con.Writeln(@S_DEMO_ERR_ZERO[0]);
+      end;
+    end
+    else
+      Con.Writeln(@S_DEMO_ERR_COPY[0]);
+  end;
+
+  // 5. 後片付けと統計表示
+  FS.Delete(@S_DEMO_FILE_SPARSE[0]);
+  AllocAfter := FS.AllocatedBytes;
+
+  Con.Write(@S_DEMO_INFO_ALLOC[0]);
+  Con.WriteDec(AllocBefore);
+  Con.Write(@S_DEMO_ARROW[0]);
+  Con.WriteDec(AllocAfter);
+  Con.NewLine;
+
+  Con.Write(@S_DEMO_INFO_FREE[0]);
+  Con.WriteDec(TRamFs.FreePageCount);
+  Con.NewLine;
+
+  Con.Writeln(@S_DEMO_END[0]);
+  Con.Flush;
+end;
+
 procedure ExecuteCommand;
 var
-  i: integer;
+  I, Idx: Integer;
   NamePtr, TextPtr: PAnsiChar;
-  FileSize: Cardinal;
-  P: PAnsiChar;
+  Offset: UInt64;
+  BytesRead: Cardinal;
+  CatBuf: array[0..4095] of AnsiChar;
 begin
   if CmdBuf[0] = #0 then
     Exit;
 
-  if StrEqual(@CmdBuf, @S_CMD_HELP) then
+  if StrEqual(@CmdBuf[0], @S_CMD_HELP[0]) then
   with Con do
   begin
     Writeln('Available commands:');
     Writeln('  help        - Show this help message');
-    Writeln('  mem         - Show physical memory statistics');
+    Writeln('  mem         - Show physical memory & RamFs statistics');
     Writeln('  clear       - Clear the screen');
     Writeln('  echo <text> - Print text to console');
+    Writeln('  ls          - List files in RamFs');
+    Writeln('  cat <file>  - Print file contents');
+    Writeln('  rm <file>   - Delete a file from RamFs');
+    Writeln('  write <f> <t> - Write text to a file');
+    Writeln('  demo        - Run multi-indirect RamFs demo');
+    Writeln('  gui         - Launch OOP-style GUI demo');
     Writeln('  reboot      - Reboot the system');
     Writeln('  halt        - Halt the CPU');
   end
@@ -804,6 +985,12 @@ begin
     Write('BackBuf Addr : ');
     WriteHex(UInt64(Con.BackBuf));
     Writeln('');
+    Write('RamFs Alloc  : ');
+    WriteDec(FS.AllocatedBytes);
+    Writeln(' bytes');
+    Write('RamFs FreePg : ');
+    WriteDec(TRamFs.FreePageCount);
+    Writeln(' pages');
   end
   else if StrEqual(@CmdBuf[0], @S_CMD_CLEAR[0]) then
   begin
@@ -843,10 +1030,27 @@ begin
   end
   else if StrStartsWith(@CmdBuf[0], @S_CMD_CAT[0]) then
   begin
-    P := FS.ReadPtr(@CmdBuf[4], FileSize);
-    if P <> nil then
+    Idx := FS.Find(@CmdBuf[4]);
+    if Idx >= 0 then
     begin
-      Con.WriteSafe(P, Integer(FileSize));
+      Offset := 0;
+      while Offset < FS.Files^[Idx].Size do
+      begin
+        if not TRamFs.CopyFromFile(
+          FS.Files^[Idx],
+          Offset,
+          PByte(@CatBuf[0]),
+          SizeOf(CatBuf),
+          BytesRead
+        ) then
+          Break;
+
+        if BytesRead = 0 then
+          Break;
+
+        Con.WriteSafe(@CatBuf[0], Integer(BytesRead));
+        Inc(Offset, BytesRead);
+      end;
       Con.NewLine;
     end
     else
@@ -874,7 +1078,7 @@ begin
       TextPtr := @CmdBuf[I + 1];
     end
     else
-      TextPtr := S_EMPTY; // テキスト省略時は空ファイル
+      TextPtr := @S_EMPTY[0]; // テキスト省略時は空ファイル
 
     if NamePtr^ = #0 then
       Con.Writeln('Usage: write <filename> <text>')
@@ -883,6 +1087,8 @@ begin
     else
       Con.Writeln('Failed to write file (FS full or not init).');
   end
+  else if StrEqual(@CmdBuf[0], @S_CMD_DEMO[0]) then
+    RunDemo
   else if StrEqual(@CmdBuf[0], @S_CMD_GUI[0]) then
     RunGuiDemo
   else
@@ -967,7 +1173,7 @@ end;
 
 procedure KernelMain(BootInfo: PBootInfo); stdcall;
 var
-  I: integer;
+  I: Integer;
 begin
   cli;
 
@@ -992,9 +1198,9 @@ begin
 
   MouseInit(Con.Width, Con.Height);
 
-  FS.Init;
-  FS.WriteText(@S_FILE_README[0], @S_CONTENT_README[0]);
-  FS.WriteText(@S_FILE_HELLO[0],  @S_CONTENT_HELLO[0]);
+  if not FS.Init then Exit;
+  if not FS.WriteText(@S_FILE_README[0], @S_CONTENT_README[0]) then Exit;
+  FS.WriteText(@S_FILE_HELLO[0], @S_CONTENT_HELLO[0]);
 
   IdtInit(@OnCpuException);
 
