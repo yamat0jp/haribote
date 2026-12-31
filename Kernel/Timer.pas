@@ -23,10 +23,16 @@ procedure PitInit(FreqHz: Cardinal);
 procedure TimerOnTick;
 function UptimeSeconds: UInt64;
 procedure FormatUptime(Buf: PAnsiChar); //最低9バイトのバッファを渡す ("00:00:00"#0)
+function GetTimerTicks: UInt64;
 
 implementation
 
 uses Assembler;
+
+function GetTimerTicks: UInt64;
+begin
+  Result := TimerTicks;
+end;
 
 procedure IoWait;
 asm

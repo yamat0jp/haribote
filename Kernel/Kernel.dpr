@@ -404,6 +404,8 @@ var
   NeedFullRedraw, NeedCaretRedraw, NeedClockRedraw: Boolean;
   RX, RY, RW, RH: Integer;
   TopVisIdx, ViewerIdx: Integer;
+
+  LastCaretTick, CurTicks: UInt64;
 begin
   GuiCanvas.Init(Con.BackBuf, Con.Width, Con.Height, Con.Stride);
   WinMgr.Clear;
@@ -481,6 +483,10 @@ begin
   PrevMouseX := -1;
   PrevMouseY := -1;
 
+  // 初回描画の前
+  CaretOn := True;
+  LastCaretTick := GetTimerTicks;
+
   // 初回描画
   WinMgr.DrawAll(GuiCanvas, DesktopColor);
   Con.Flush;
@@ -505,12 +511,12 @@ begin
       NeedClockRedraw := True;
     end;
 
-    // 2. メモ帳のキャレットを0.5秒（50ティック）ごとに点滅（部分再描画フラグ）
-    CurCaretBlink := TimerTicks div 50;
-    if CurCaretBlink <> LastCaretBlink then
+// 2. メモ帳のキャレットを0.5秒（50ティック）ごとに点滅
+    CurTicks := GetTimerTicks;
+    if (CurTicks - LastCaretTick) >= (TIMER_HZ div 2) then
     begin
-      LastCaretBlink := CurCaretBlink;
-      CaretOn := (CurCaretBlink and 1) = 0;
+      LastCaretTick := CurTicks;
+      CaretOn := not CaretOn;
 
       if EditorFileSlot >= 0 then
       begin
@@ -584,7 +590,8 @@ begin
         if KeyEdited then
         begin
           // キー入力直後はキャレットを表示状態にリセットして全体再描画
-          LastCaretBlink := TimerTicks div 50;
+          LastCaretTick := GetTimerTicks;
+          CaretOn:=true;
           for I := 0 to WinMgr.Count - 1 do
             if WinMgr.Wins[I].Id = WIN_ID_VIEWER then
             begin
