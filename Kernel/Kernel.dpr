@@ -12,7 +12,8 @@ uses
   Assembler in 'Assembler.pas',
   Timer in 'Timer.pas',
   Rtc in 'Rtc.pas',
-  RamFs in 'RamFs.pas';
+  RamFs in 'RamFs.pas',
+  ModAbi in 'ModAbi.pas';
 
 type
   PBootInfo = ^TBootInfo;
@@ -124,6 +125,8 @@ var
 
   GuiCanvas: TCanvas;
   WinMgr: TWindowManager;
+
+  GOsApi: TOsApi;
 
 // バックバッファの該当領域（12x12）を実画面へ戻してカーソルを消す
 procedure RestoreMouseBg(MX, MY: Integer);
@@ -398,7 +401,6 @@ var
   DT: TRtcDateTime;
   ClockBuf: array[0..19] of AnsiChar;
 
-  LastCaretBlink, CurCaretBlink: UInt64;
   CaretOn, MouseMoved, KeyEdited: Boolean;
   I: Integer;
   NeedFullRedraw, NeedCaretRedraw, NeedClockRedraw: Boolean;
@@ -479,7 +481,6 @@ begin
   RtcFormatDateTime(DT, @ClockBuf[0]);
   WinMgr.ClockText := @ClockBuf[0];
 
-  LastCaretBlink := TimerTicks div 50;
   PrevMouseX := -1;
   PrevMouseY := -1;
 
@@ -1264,6 +1265,33 @@ asm
 @halt:
   hlt
   jmp @halt
+end;
+
+procedure ApiConWrite(S: PAnsiChar);
+begin
+  Con.Write(S);
+end;
+
+procedure ApiConWriteln(S: PAnsiChar);
+begin
+  Con.Writeln(S);
+end;
+
+procedure ApiConWriteDec(V: UInt64);
+begin
+  Con.WriteDec(V);
+end;
+
+procedure InitOsApi;
+begin
+  GOsApi.Version := 1;
+  GOsApi.Reserved := 0;
+  GOsApi.ConWrite := @ApiConWrite;
+  GOsApi.ConWriteln := @ApiConWriteln;
+  GOsApi.ConWriteDec := @ApiConWriteDec;
+  GOsApi.AllocPages := @PhysMem.AllocPage;
+  GOsApi.FreePages := @PhysMem.FreePage;
+  GOsApi.GetTicks := @GetTimerTicks;
 end;
 
 exports

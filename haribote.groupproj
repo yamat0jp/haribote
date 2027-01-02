@@ -18,6 +18,15 @@
         <Projects Include="Kernel\Kernel.dproj">
             <Dependencies/>
         </Projects>
+        <Projects Include="Kernel\HelloMod.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Kernel\ModHostWin.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Kernel\Pe2Dmod.dproj">
+            <Dependencies/>
+        </Projects>
     </ItemGroup>
     <ProjectExtensions>
         <Borland.Personality>Default.Personality.12</Borland.Personality>
@@ -71,14 +80,41 @@
     <Target Name="Kernel:Make">
         <MSBuild Projects="Kernel\Kernel.dproj" Targets="Make"/>
     </Target>
+    <Target Name="HelloMod">
+        <MSBuild Projects="Kernel\HelloMod.dproj"/>
+    </Target>
+    <Target Name="HelloMod:Clean">
+        <MSBuild Projects="Kernel\HelloMod.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="HelloMod:Make">
+        <MSBuild Projects="Kernel\HelloMod.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="ModHostWin">
+        <MSBuild Projects="Kernel\ModHostWin.dproj"/>
+    </Target>
+    <Target Name="ModHostWin:Clean">
+        <MSBuild Projects="Kernel\ModHostWin.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="ModHostWin:Make">
+        <MSBuild Projects="Kernel\ModHostWin.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="Pe2Dmod">
+        <MSBuild Projects="Kernel\Pe2Dmod.dproj"/>
+    </Target>
+    <Target Name="Pe2Dmod:Clean">
+        <MSBuild Projects="Kernel\Pe2Dmod.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="Pe2Dmod:Make">
+        <MSBuild Projects="Kernel\Pe2Dmod.dproj" Targets="Make"/>
+    </Target>
     <Target Name="Build">
-        <CallTarget Targets="BOOTX64;Pe2Efi;BootLoader;Pe2Bin;Kernel"/>
+        <CallTarget Targets="BOOTX64;Pe2Efi;BootLoader;Pe2Bin;Kernel;HelloMod;ModHostWin;Pe2Dmod"/>
     </Target>
     <Target Name="Clean">
-        <CallTarget Targets="BOOTX64:Clean;Pe2Efi:Clean;BootLoader:Clean;Pe2Bin:Clean;Kernel:Clean"/>
+        <CallTarget Targets="BOOTX64:Clean;Pe2Efi:Clean;BootLoader:Clean;Pe2Bin:Clean;Kernel:Clean;HelloMod:Clean;ModHostWin:Clean;Pe2Dmod:Clean"/>
     </Target>
     <Target Name="Make">
-        <CallTarget Targets="BOOTX64:Make;Pe2Efi:Make;BootLoader:Make;Pe2Bin:Make;Kernel:Make"/>
+        <CallTarget Targets="BOOTX64:Make;Pe2Efi:Make;BootLoader:Make;Pe2Bin:Make;Kernel:Make;HelloMod:Make;ModHostWin:Make;Pe2Dmod:Make"/>
     </Target>
     <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
 </Project>

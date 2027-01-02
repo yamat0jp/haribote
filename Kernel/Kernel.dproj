@@ -139,6 +139,7 @@ $(PostBuildEvent)]]></PostBuildEvent>
         <DCCReference Include="Timer.pas"/>
         <DCCReference Include="Rtc.pas"/>
         <DCCReference Include="RamFs.pas"/>
+        <DCCReference Include="ModAbi.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
